@@ -92,6 +92,46 @@ of detecting a presence.
 
 ---
 
+## 🚫 A control strict enough to fail on a healthy device manufactures false negatives
+
+The rule above says *arm the instrument*. This is its mirror, and it is worse, because it fails
+in the direction that **looks rigorous**. [M] — 2026-08-07, on a 47.x xmedia unit.
+
+A PPCS probe was run with a positive control attached: fetch a snapshot first, and if that fails,
+declare any negative below void. The control reported:
+
+```
+CONTROL snapshot FAILED: HTTP Error 501: Service Error  -> any negative below is VOID
+```
+
+**The camera was fine.** `501` is a *known camera answer* — `scripts/activate-icam365.sh` lists it
+in the accept set (`200|400|401|405|501`) precisely because these HTTP servers **answer unknown
+paths instead of dropping them**. ONVIF replied normally in the same second. The control had been
+pointed at `:8001/snapshot`, an **Augentix** path, on a **47.x xmedia** unit that does not serve it,
+and it demanded a >3000-byte JPEG.
+
+The probe returned a **positive** (3/3 LanSearch replies), so nothing was lost. Reverse it and the
+cost is clear: a negative result plus a "failed" control reads as *confirmed dead, and we checked* —
+**two independent-looking signals that were one wrong path constant.**
+
+> **A control shares the failure modes of the thing it controls for.** Both used a hardcoded path;
+> one wrong constant broke both. A control is only independent evidence if it can fail *separately*.
+
+Three habits, in order of cheapness:
+
+1. **Accept what the device actually says.** The accept-set already existed in this repo; the
+   control ignored it and applied a stricter rule invented on the spot.
+2. **Sanity-check the control against a known-good target** before believing it — the armed-instrument
+   rule turned on your own control.
+3. **A control that fails should halt and be investigated, not silently void the run.** "VOID" is a
+   conclusion; it deserves the same scrutiny as a finding.
+
+**And note which way the error pointed.** The strict control was the *cautious* choice. Caution that
+is miscalibrated is not conservative — it just relocates the error to a place where it wears the
+costume of rigour.
+
+---
+
 ## 🚫 Verify a revert by observing the effect, not by grepping for what you deleted
 
 A DNS override redirecting the vendor's cloud names to a local address was recorded as

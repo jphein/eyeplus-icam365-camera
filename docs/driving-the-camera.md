@@ -62,6 +62,31 @@ conntrack entry and is dropped — **the camera appears silent while answering i
 Workaround without touching the firewall: send a first datagram to that ephemeral port from
 the same local socket to prime conntrack, then send the real request.
 
+### ✅ Binding does **not** silence LanSearch — measured on a bound unit [M]
+
+2026-08-07, a **47.x xmedia** unit, cloud-bound (`tange.dat` 281 B), `p2pcam` running:
+
+| probe | result |
+|---|---|
+| `F1 30 00 00` → **udp/32108** | **3 / 3 replies** |
+| `F1 30 00 00` → udp/32100 | 0 / 3 — **expected** |
+| `netstat -lnu` | `0.0.0.0:32108` bound (2 sockets); **`:32100` never bound at all** |
+
+**The 32100 row is not a negative result — it is a category error**, and it is the useful part of
+this table. Nothing on these cameras has ever *listened* on 32100; it is the port they send
+**outbound** to, the cloud directory. A LanSearch probe aimed there returns silence from a healthy
+camera, a bound camera, a dead camera and an unplugged one alike. **It cannot produce a positive,
+so it cannot produce a meaningful negative.**
+
+> Before recording "the camera did not answer", confirm the port you probed is one it **listens**
+> on. `netstat -lnu` on the device settles it in one read, and this repo has stated the 32108/32100
+> split since [§2 step 1](#2-the-session--five-steps-one-of-which-is-easy-to-miss) — the trap is
+> not that the fact was unknown, it is that a plausible neighbouring constant was used from memory.
+
+**Scope, deliberately narrow: n = 1, and on 47.x only.** This says binding does not kill PPCS *on
+this platform*. It is **not** a fleet claim, and the 57.x Augentix units remain unmeasured — a
+same-question probe there returned silent, on an undetermined port, and is being re-checked.
+
 ---
 
 ## 3. Authentication — required, and enforced device-side
