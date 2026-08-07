@@ -428,6 +428,35 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 | Lenses | 1 | 1 | 1 | **2** — [only one reachable](#-these-cameras-are-not-one-platform--they-are-at-least-two-silicon-vendors) |
 | **Has lost its WiFi config** | ❌ never observed | ✅ yes, repeatedly | ✅ yes | ✅ yes |
 
+> ### 🔴 OPEN, and it governs whether anything in this table may cross columns
+>
+> **Are platforms A/B (Augentix `57.x`) and C (xmedia `47.x`) the same firmware stack on different
+> silicon, or two different stacks?** **Unresolved. [?]**
+>
+> **This is not academic — it decides whether a finding measured in one column is allowed to inform
+> another.** Right now they are implicitly treated as one family because both answer `:8001` and
+> both came from the same seller. ⚠️ **That is vendor-string reasoning, and it already failed once
+> here at the silicon level.**
+>
+> **Two behavioural datapoints exist, and they point in opposite directions:**
+>
+> | probe | result | direction |
+> |---|---|---|
+> | `:8001` convention for an absent path | **57.x: 404 uniformly.** **47.x: 404 for unknown, but 501 for `/snapshot`** | 🔴 **against** a shared stack — different conventions for the same absence **[M]** |
+> | `:80/` → `/index.asp` dead redirect | **57.x: confirmed**, and matches a GK7102-era `Ginatex-HTTPServer` report years earlier. **47.x: `[?]` — not run** | would argue **for** a shared **HTTP server** |
+>
+> ⚠️ **Even a match would be narrower than it looks.** `/index.asp` is a *Ginatex-HTTPServer*
+> behaviour: it would confirm the **HTTP server** is shared, **not** that `p2pcam` or the PPCS layer
+> are. **[I]** One subsystem agreeing is not the stack agreeing.
+>
+> 🔑 **The template this uses is worth more than the answer:** *a shared banner shows two builds
+> share a **name**; a shared bug shows they share **code**.* **Both outcomes are worth having, and
+> the negative is worth more** — it would say the columns are less comparable than a shared port
+> number implies, which is the conflation this project has already paid for twice.
+>
+> **Until it is settled: no finding crosses columns.** Cross-platform generalisation stays out of
+> this table, per the rule directly above it.
+
 > ### 🔴 There is no real-time clock on this hardware — and the "good" clock is the dangerous one
 >
 > **[M]** `/dev/rtc`, `/dev/rtc0`, `/dev/misc/rtc`, `hwclock`, `/proc/driver/rtc` and
