@@ -561,6 +561,50 @@ claims**, and this header only speaks to the first.
 
 ---
 
+## 🚫 First-found is a fact about the search, not about the system
+
+The `firmware.bin` brick hazard was discovered at the **card root**, so the guard was written as
+*"check the card."* On 47.x there are **four** trigger paths and **three are not on the card** —
+including `/tmp`, where anyone would casually scratch a file. **[M]**
+
+**The card was where it was *found*. That is a fact about how the search went**, not a boundary of
+the behaviour. Nothing about the first instance says it is the only one, yet the guard inherited
+its shape from the discovery rather than from the mechanism.
+
+> **The general form, and it is the same argument as [501-vs-404](vendor-api.md):** *"we did not
+> find it elsewhere"* and *"it is not elsewhere"* are different claims, and **the first is
+> indistinguishable from not having looked.** A guard built on the first is a guard whose coverage
+> equals whatever the original search happened to cover.
+
+⚠️ **And an incomplete guard is worse than none, which is not obvious.** No guard leaves the reader
+where they started — alert, and still looking. **A guard that passes moves them somewhere false and
+stops them.** *A passed check ends the search rather than prompting one.*
+
+---
+
+## ✅ When a safety rule turns out to be wrong, move it UP a level of abstraction
+
+Twice in one day, a rule that looked specific and rigorous was fixed the same way — **not by adding
+cases, but by restating it as the property the cases were instances of.**
+
+| the rule as written | what it missed | the rule restated |
+|---|---|---|
+| *"check the card for `firmware.bin`"* | three device-side trigger paths | ✅ **"never create a file named `firmware.bin` anywhere these devices can see"** — *guard the filename, not the location* |
+| *"never write GPIO 14 or 15"* | the pins differ per board; a copied recipe guards the wrong ones | ✅ **"never drive both IR-cut pins"** — *guard the pair, not the numbers* |
+
+**In both cases the enumeration was the accident and the property was the rule.**
+
+> 🔑 **Why these survive review: they look *more* rigorous than the abstract version.** Specific pin
+> numbers and specific paths read as evidence of careful work — so a reviewer's instinct is to
+> approve them, and a reader's instinct is to trust them. **The precision is real; it is just
+> precision about the wrong thing.**
+
+**Practical test when writing a prohibition:** ask *"if the hardware or the layout changed, would
+this rule still point at the danger?"* If it would point somewhere safe and leave the danger
+uncovered, **it is enumerating instances and needs raising a level.**
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than

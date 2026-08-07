@@ -165,6 +165,23 @@ cause looks like an improvement.
 
 ## What works
 
+> ### ⚠️ SCOPE: this table is **Augentix 57.x** unless a row says otherwise
+>
+> It was written when the fleet was one platform, so it reads as a fleet capability list and is not
+> one. **[M] on 57.x throughout; 47.x is per-row `[?]` unless stated.** The per-unit picture is
+> [the fleet table](#the-fleet--four-cameras-three-platforms-three-firmware-builds).
+>
+> **Known 47.x differences already:** `Video` is **720p**, not 1080p, with different RTSP paths ·
+> `Snapshots` returns **501** · `Root shell` ✅ **holds on both** (the boot hook fires across
+> families, measured).
+>
+> 🔑 **I made this worse before I made it better, and the mechanism is worth keeping.** I scoped the
+> `Snapshots` row alone. **One scoped row among thirteen unscoped ones implies the other thirteen
+> were checked and found fleet-wide** — so a partial fix manufactured a claim nobody made. **The
+> same adjacency argument I had just written into `provisioning.md`: silence is not neutral when
+> the pieces sit together.** *Scope the table, or scope every row; scoping one row is the worst of
+> the three.*
+
 | | |
 |---|---|
 | ✅ Video | RTSP, no auth — **H.265 only**, 1080p main / 640×360 sub + PCM A-law. ⚠️ **Use the substream**: 12.35 fps clean vs the mainstream's ~9.3 fps with dropped GOPs — [measured](#specifications) |
