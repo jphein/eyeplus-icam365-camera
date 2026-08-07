@@ -886,6 +886,50 @@ Same distinction as [GPIO pin numbers](#-when-a-safety-rule-turns-out-to-be-wron
 **the shape transfers, the numbers don't.**
 
 ---
+## 🚫 An entity's state is the integration's model, not the device — and it is not a health signal
+
+A camera entity read **`idle`** while Home Assistant was simultaneously logging **connection
+failures** to that camera. **[M] 2026-08-07**
+
+**`idle` is a resting default, not a measurement.** The state reflects what the integration
+believes about its own object, and nothing in that path necessarily touches the device.
+
+> ✅ **The only check that distinguishes a working registration from a decorative one is fetching
+> the artefact through the whole path** — `camera_proxy` returning **200 with `ffd8` JPEG magic
+> bytes.** Verified on three cameras.
+>
+> 🔑 **And note what it adds over a device-side probe:** a camera can serve a perfect snapshot on
+> `:8001` while HA cannot fetch it. **A script that curls the camera verifies *the camera*, and
+> never *the path to it*.** Both ends can be healthy and the middle broken, with every check on
+> either side passing.
+
+**Check the magic bytes, not just the status.** A `200` with an HTML error body is the
+[`200`-means-parsed](provisioning.md) rule arriving one layer up, in our own stack rather than the
+vendor's.
+
+---
+
+## ✅ A deliberate `[I]` is a different object from a neglected one — and must say so
+
+This project spends most of its effort converting inferences into measurements. **It is worth
+recording where that conversion should stop.**
+
+Some measurements cost more than the knowledge is worth — most sharply when **the demonstration's
+failure mode is the accident it demonstrates** (see
+[the guard-test entry](#-a-safety-test-whose-failure-mode-is-the-accident-it-prevents-is-not-a-test)).
+Proving a config-flow takeover in a live system risks taking over a working camera.
+
+> **A deliberate `[I]` is a closed decision, not an open task.** But it earns that status **only if
+> it records what would have measured it and why that was not paid.**
+>
+> ⚠️ **Without those two clauses it is indistinguishable, one week later, from an inference nobody
+> got round to** — and the next reader will either re-derive the reasoning or, worse, run the
+> experiment that was deliberately declined.
+
+**Write it as:** *"`[I]` — deliberately unmeasured. `<the experiment>` would settle it; not run
+because `<the cost>`."*
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
