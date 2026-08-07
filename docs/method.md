@@ -930,6 +930,71 @@ Proving a config-flow takeover in a live system risks taking over a working came
 because `<the cost>`."*
 
 ---
+## 🚫 A flaky test reads as flaky hardware — most convincingly on hardware known to be flaky
+
+**The bug.** `timeout 12 ffprobe … | grep -q .` under `set -o pipefail`. **`grep -q` exits on first
+match, SIGPIPEs `ffprobe`, which returns 141, and `pipefail` propagates it.** A probe that
+**succeeded** reports failure — **non-deterministically**, depending on which process finishes
+first. It passed on one live run and failed on the very next invocation against the same camera.
+**[M] 2026-08-07**
+
+**The misattribution is the lesson.** The first hypothesis was that the camera was refusing rapid
+RTSP connections — **entirely plausible**: these units *do* drop under load, *do* die from stray
+bytes, and this repo documents both. The truth came only from probing the path directly three
+times: **3/3 clean at ~2.9 s each.**
+
+> ## 🔑 This is the mirror of every other entry on this page.
+>
+> Everything else here is **absence of complaint read as presence of result** — a `200`, a
+> `DrwAck`, an empty capture, a passing guard. **This is the reverse: a complaint manufactured by
+> the instrument and attributed to the subject.** Same error, pointed outward instead of inward.
+
+> ⚠️ **And the prior does the framing before the evidence arrives.** A documented history of
+> flakiness is exactly what makes this expensive: **the wrong explanation is already sitting there,
+> pre-approved.**
+>
+> **The more honestly a system has earned its bad reputation, the more cover it gives a broken
+> instrument.** Every accurate warning in this repo is also a ready-made excuse.
+
+**The check: when a device behaves inconsistently, rule out the instrument before the subject —
+especially when the subject has form.** One direct probe, repeated, is usually enough.
+
+### ✅ Corollary: fixing an instance is not fixing the class
+
+That pipe was fixed and the work moved on. A later sweep found **two more `| grep -q` sites in the
+same script under the same `pipefail`** — including **the JPEG-magic check in the verification
+step**, which is the worst possible location: a spurious failure there **reports a bad snapshot on
+a good camera.** It manufactures precisely the misattribution above, **inside the code whose job is
+to detect it.**
+
+> **A bug found by symptom gets fixed at the symptom. Sweep for the pattern.**
+> `grep -n "| *grep -q"` — one command, two more hits.
+
+⚠️ **Two remaining hits are correct and must not be "fixed".** They run inside
+`ssh "$GW" "… | grep -q …"`, so the pipe executes on the **remote** shell, which has no `pipefail`.
+**Stated here because a pattern sweep will find them and they look identical to the bug.**
+
+---
+
+## 🚫 "Carries zero information" is a stronger claim than "is not a health signal"
+
+A note was about to read *"camera state carries zero information."* Measured first: **12 `idle`,
+2 `recording`.** **[M]**
+
+**It varies. It just does not vary with *health*.**
+
+> **The stronger claim would have been refuted by the first `recording` camera anyone looked at** —
+> and it would have been refuted *publicly*, by someone with a counterexample, rather than
+> privately by its author.
+
+**Claim the narrowest thing that supports your conclusion.** *"Not a health signal"* was the
+load-bearing part; *"zero information"* added reach, no support, and a refutation surface.
+
+Companion to [one sample tells you the shape, not the set](#-one-sample-tells-you-the-shape-not-the-set)
+— that one is **under**-sampling into over-specificity; this is **over**-claiming into an
+unnecessary absolute. **Both are fixed by measuring before writing rather than after.**
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
