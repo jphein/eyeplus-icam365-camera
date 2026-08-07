@@ -995,8 +995,16 @@ mtd2 "linux"   1.5 MB      mtd5 "bak"      4.6 MB   -> jffs2, ro, factory backup
 Unchanged in substance and worth restating in one place: **nothing on this camera authenticates
 anything.** A single unauthenticated ONVIF `GetUsers` returns the **administrator password in
 cleartext**, on both units, and changing the password does not help. Add the `:6670` console to
-that surface. **The camera VLAN's isolation and its default-deny to WAN are the entire control set.
-[M]** → [security.md](docs/security.md)
+that surface. ~~**The camera VLAN's isolation and its default-deny to WAN are the entire control
+set. [M]**~~
+
+> 🔴 **FALSE as of 2026-08-07 — the boundary is intact; it is no longer sufficient. [M]** A
+> **trusted, unauthenticated, state-mutating service now runs inside it** — the local cloud
+> replacement, which every camera bootstraps against via a domain-wide DNS override. Measured from
+> a *different VLAN* with no credentials: `GET /api/devices` discloses every camera's uuid, real
+> MAC and DID; `POST /adopt/<anything>` returns 200 and **creates state**. It binds `0.0.0.0:80`
+> and `:::80` on a quad-homed host. **The control set is no longer the boundary alone.**
+> → [security.md](docs/security.md)
 
 ### Firmware — what actually differs between builds
 

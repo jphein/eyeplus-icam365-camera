@@ -190,12 +190,48 @@ Identity comes from the DHCP reservation or `fleet.yaml`, full stop.
 
 ## What actually protects these
 
-**The camera VLAN's isolation, and the default-deny to WAN.** That is the whole control set.
+~~**The camera VLAN's isolation, and the default-deny to WAN.** That is the whole control set.~~
 
-This reframes the network posture: the WAN deny was adopted to stop cloud chatter, but it is
-also — along with VLAN segregation — the only thing standing between an unauthenticated
-credential leak and anything that can route to it. **Keep both.** Do not put these cameras on a
-flat network, a guest network, or anywhere untrusted clients live, and never port-forward them.
+> ## 🔴 FALSE as of 2026-08-07 — and the boundary is not what changed. [M]
+>
+> **The WAN deny is intact and irrelevant to this.** What changed is that a **trusted,
+> unauthenticated, state-mutating service now runs inside the boundary**: the local cloud
+> replacement, which every camera bootstraps against because a **domain-wide DNS override** points
+> the vendor domain at it.
+>
+> **Measured from a host on a *different* VLAN, with no authentication of any kind:**
+>
+> | request | result |
+> |---|---|
+> | `GET /api/devices` | **200** — discloses every camera's uuid, real MAC, DID and bound state |
+> | `POST /adopt/<anything>` | **200 `{"adopted":…}`** — **creates state**, no auth |
+> | `POST /auth/get_bind_status` | **200 `{"is_bind":1}`** |
+> | `POST /service` | **200** — full bootstrap response |
+>
+> It binds `0.0.0.0:80` **and** `:::80` on a **quad-homed** host with legs on four VLANs. **It is
+> not a camera-VLAN service that happens to be reachable — it listens on every interface the host
+> has.**
+>
+> ⚠️ **The `/adopt` result cost a state mutation to obtain** — a junk record was created to prove
+> it and has since been removed. This was not a passive observation, and it should not be read as
+> one.
+>
+> ### The corrected sentence
+>
+> **The control set is no longer the boundary alone.** VLAN isolation and the WAN deny still do
+> exactly what they always did — they are simply **no longer sufficient**, because the thing worth
+> attacking is now *inside* them and answers anyone who can route to it.
+>
+> 🔑 **Why this was easy to miss, and it is the general shape:** the firewall sentence was still
+> true. Every word of it. **A true premise goes on vouching for a conclusion that has quietly
+> stopped following from it** — and it does so with more authority than a wrong sentence would,
+> because it survives every check aimed at it.
+
+**Still true, and unchanged:** the WAN deny and VLAN segregation remain the only things standing
+between an unauthenticated credential leak and anything that can route to it. **Keep both.** Do not
+put these cameras on a flat network, a guest network, or anywhere untrusted clients live, and never
+port-forward them. **Now additionally:** treat the local cloud as part of the attack surface, and
+bind it to the camera VLAN leg only.
 
 ## Cloud posture
 
