@@ -86,7 +86,14 @@ so it cannot produce a meaningful negative.**
 **Scope, deliberately narrow: n = 1, and on 47.x only.** This says binding does not kill PPCS *on
 this platform*. It is **not** a fleet claim, and the 57.x Augentix units remain unmeasured.
 
-### 🔴 `:32108` is PER-BOOT NONDETERMINISTIC — present on some boots, absent on others [M]
+### ⚠️ [SUPERSEDED — see "RESOLVED same day" below] `:32108` is PER-BOOT NONDETERMINISTIC [I]
+
+> **The heading is kept deliberately** (the reasoning was sound and the correction is the useful
+> part) **but it is not true, and it must not read as though it were.**
+> **`[M]` → `[I]`:** the *observation* — socket absent across 20 samples in one boot — is measured
+> and stands. **"Nondeterministic" was the interpretation**, and it inherited the observation's
+> `[M]` label. **An interpretation in a heading must never carry the measurement's tag**; that is
+> how a refuted claim keeps a credential it was never issued.
 
 **The most operationally important thing on this page, and it means "binding" was the wrong
 variable all along.** Measured on `.224`, 2026-08-07, ~20 samples across **one continuous boot**
@@ -107,7 +114,12 @@ LanSearch **3/3**.
 |---|---|
 | ❌ **Not** "the socket binds late" | 20 samples over 42 min say it never binds on that boot |
 | ❌ **Not** "`p2pcam` is dead" | the process is alive and 9 other sockets are bound |
-| ✅ **Per-boot** | the same camera, same firmware, same binding state, **different boots** |
+| ❌ **REFUTED — "Per-boot"** | ~~the same camera, same firmware, same binding state, different boots~~ — **the variable was cloud reachability, not the boot.** The two rows above are still correct; **this one is not.** |
+
+> 🔑 **Read that table again: rows 1 and 2 are true and row 3 was false for hours.** A wrong row
+> survives because it sits among right ones and inherits their credibility — *"does this table look
+> right?"* cannot find it, because it does look right. **Tables get reviewed per row or not at
+> all.**
 
 > 🔑 **`p2pcam` running is not evidence that PPCS is reachable.** Process liveness and socket
 > presence are independent here — which makes `ps` the wrong instrument and `netstat -lnu` the right
@@ -119,9 +131,30 @@ caught the camera on.** A silent LanSearch is therefore *expected* on some fract
 probe returning nothing may be entirely correct about a camera that is entirely healthy.
 
 ⚠️ **Consequence for anything that reads PPCS once and remembers the answer:** a capability read
-taken on a no-socket boot will fail, and **nothing about that failure is permanent.** Retry after a
-reboot before concluding a unit lacks a capability. (This is now handled explicitly in
-`icam365.realm.watch` — see its `DESIGN.md §5c`.)
+taken on a no-socket boot will fail, and **nothing about that failure is permanent.**
+~~Retry after a reboot before concluding a unit lacks a capability.~~
+
+> ## 🔴 REFUTED, and this one was *actionable* — it told you to do something that cannot work.
+>
+> **"Retry after a reboot" is wrong.** Rebooting changes nothing while the VLAN stays default-deny:
+> the camera cannot reach `ep.tange365.com` on any boot, so PPCS never binds on any boot. The
+> correct action is **restore cloud reachability** (a local cloud endpoint, or a scoped WAN
+> window) — **not** to retry.
+>
+> ✅ **The downstream repo is already correct — checked, not assumed.** `icam365.realm.watch`
+> `DESIGN.md §5c` now reads *"❌ RETRACTED FRAMING: per-boot nondeterministic … PPCS is expected to
+> be down essentially always — not occasionally."* **It was fixed there before it was fixed here.**
+> What was stale was *this page's description of it*, which still advertised a retry that §5c no
+> longer implements.
+>
+> ⚠️ **A cross-repo citation rots in two directions.** The cited document can be corrected while
+> the citing sentence goes on describing the old version — so the reader is misled by the *pointer*
+> even though the *target* is right. **When correcting a claim, re-read what you say about
+> everything you cite**, not just the claim itself.
+>
+> **The general shape:** a stale *description* is inert until someone reads it; a stale
+> *instruction* gets executed. **Refuted guidance outranks refuted claims** when deciding what to
+> correct first.
 
 **Still [I] for the mechanism, [M] for the observation.** n = 1 camera, 2 boots — but many samples
 *within* each boot, which is what makes "never bound" solid rather than a snapshot. The cause is
