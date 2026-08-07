@@ -443,34 +443,42 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 | Lenses | 1 | 1 | 1 | **2** — [only one reachable](#-these-cameras-are-not-one-platform--they-are-at-least-two-silicon-vendors) |
 | **Has lost its WiFi config** | ❌ never observed | ✅ yes, repeatedly | ✅ yes | ✅ yes |
 
-> ### 🔴 OPEN, and it governs whether anything in this table may cross columns
+> ### ✅ ANSWERED 2026-08-07 — and the answer is **component-wise**, not yes/no
 >
-> **Are platforms A/B (Augentix `57.x`) and C (xmedia `47.x`) the same firmware stack on different
-> silicon, or two different stacks?** **Unresolved. [?]**
+> **"Are these the same firmware family?" was the wrong shape of question.** Two behavioural probes
+> point in **opposite directions and both are correct**, because they test **different components
+> with independent provenance**. **[M]**
 >
-> **This is not academic — it decides whether a finding measured in one column is allowed to inform
-> another.** Right now they are implicitly treated as one family because both answer `:8001` and
-> both came from the same seller. ⚠️ **That is vendor-string reasoning, and it already failed once
-> here at the silicon level.**
->
-> **Two behavioural datapoints exist, and they point in opposite directions:**
->
-> | probe | result | direction |
+> | probe | component | verdict |
 > |---|---|---|
-> | `:8001` convention for an absent path | **57.x: 404 uniformly.** **47.x: 404 for unknown, but 501 for `/snapshot`** | 🔴 **against** a shared stack — different conventions for the same absence **[M]** |
-> | `:80/` → `/index.asp` dead redirect | **57.x: confirmed**, and matches a GK7102-era `Ginatex-HTTPServer` report years earlier. **47.x: `[?]` — not run** | would argue **for** a shared **HTTP server** |
+> | `:80/` → `Server: Ginatex-HTTPServer`, 302 to a dead `/index.asp` | the **web/ONVIF server** | ✅ **SHARED** — identical across **two SoC vendors** (Augentix HC1703 / Goke GK7205V500) and **two kernels** (3.18.31 / 4.9.37) |
+> | `:8001` convention for an absent path | the **vendor application** | 🔴 **NOT shared** — 57.x answers 404 uniformly (8 probes, no 501); 47.x answers 404 for unknown but **501** for `/snapshot` |
 >
-> ⚠️ **Even a match would be narrower than it looks.** `/index.asp` is a *Ginatex-HTTPServer*
-> behaviour: it would confirm the **HTTP server** is shared, **not** that `p2pcam` or the PPCS layer
-> are. **[I]** One subsystem agreeing is not the stack agreeing.
+> **And the second is explained by the first being false:** the vendor app is a *different binary*
+> per platform — **`/p2pcam/p2pcam` on 57.x, `/p2pcam/ipc` on 47.x.** They share a web server and
+> do not share a vendor app.
 >
-> 🔑 **The template this uses is worth more than the answer:** *a shared banner shows two builds
-> share a **name**; a shared bug shows they share **code**.* **Both outcomes are worth having, and
-> the negative is worth more** — it would say the columns are less comparable than a shared port
-> number implies, which is the conflation this project has already paid for twice.
+> ## 🔑 The rule this replaces "no finding crosses columns" with
 >
-> **Until it is settled: no finding crosses columns.** Cross-platform generalisation stays out of
-> this table, per the rule directly above it.
+> **The unit of transfer is the COMPONENT, not the device.** A finding may cross platform columns
+> **if and only if** it belongs to a component measured shared — **and it must name that
+> component.** *"It's the same family"* licenses nothing.
+>
+> | belongs to | may cross? |
+> |---|---|
+> | ONVIF / port 80 / `Ginatex-HTTPServer` | ✅ yes — measured shared |
+> | `:8001`, `p2pcam`/`ipc`, PPCS, provisioning routes | ❌ **no** — measured different |
+> | kernel, SoC, GPIO, partitions, flash layout | ❌ **no** — measured different |
+>
+> ⚠️ **This is the third time today the same error has appeared at a different scale:** the GPIO
+> rule (the *pair* mattered, not the numbers), the serial rule (the *platform*, not the fleet), and
+> now family-vs-component. **Each was a true observation applied at the wrong scope** — and in each
+> case the fix was to name the scope the observation actually had.
+>
+> *(Probe designed by `nebula-shellhunt`, run by `lucid-camprobe` on `.224`, who supplied the
+> component reframe. ⚠️ A prior unrecorded recollection of `/index.html` on 47.x was **contradicted
+> by the probe** — `/index.html` returns the same empty reply as everything else. Flagged in advance
+> as a hint rather than evidence, which is the only reason it cost nothing.)*
 
 > ### 🔴 There is no real-time clock on this hardware — and the "good" clock is the dangerous one
 >

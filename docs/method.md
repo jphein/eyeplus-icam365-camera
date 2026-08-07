@@ -526,6 +526,41 @@ their platform. **Widen the *measurement*, not the *prohibition*: say what was t
 
 ---
 
+## ✅ A free fleet health check: the `Date:` header, and the 8-hour trap in it
+
+**One unauthenticated `HEAD` — no shell, no ONVIF, no credentials — tells you whether a camera
+completed its cloud exchange.** **[M]**
+
+```sh
+curl -sI http://<cam>/          # port 80
+```
+
+| `Date:` reads | meaning |
+|---|---|
+| exactly **UTC + 8 h** | ✅ **cloud time-sync completed** |
+| **1970** | ❌ never synced |
+| plausible but drifting by hours | ⚠️ stale restored checkpoint |
+
+Measured on `.224`: camera `05:45:52`, host `21:45:52 UTC` — **+28800 s, exactly 8.00 h to the
+second.** That is `CST-8`, the vendor default timezone, in a header that claims GMT.
+
+> 🔴 **The trap: a naive read says "the clock is 8 hours wrong" and files a fault.** It is the
+> opposite — **the offset being *exactly* 8 h is the evidence that the sync worked.** A broken
+> clock drifts; a wrong *timezone* is exact. **Subtract the 8 h before judging, and treat exactness
+> as the signal rather than the error.**
+
+**Why it is worth having as a primitive:** these devices have [no RTC](root-access.md), so a
+correct time can only have come from the network. It is therefore **free evidence of a completed
+cloud exchange, on a channel entirely independent of the device's own logs** — which matters when
+the logs are what you are trying to corroborate.
+
+⚠️ **What it does *not* say:** that the exchange handed back anything *usable*. On `.224` the sync
+completed **fully** — bootstrap, WebSocket, registration and time — and the DID it received was
+still rejected downstream. **"The cloud exchange worked" and "the camera works" are different
+claims**, and this header only speaks to the first.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
