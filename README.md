@@ -844,6 +844,37 @@ method in [docs/root-access.md](docs/root-access.md).
 > first experiment: watch what the firmware does during its own day/night transition and
 > reproduce that.
 >
+> ### 🔴 The pin NUMBERS are per-board. State this rule functionally or it protects nothing. [M]
+>
+> Measured 2026-08-07 by reading `hardinfo.bin` off both platforms:
+>
+> | function | **57.x Augentix** | **47.x xmedia** |
+> |---|---|---|
+> | `IrCut1B` / `IrCut2B` | **80 / 79** | **14 / 15** |
+> | `IrCtrl` | 77 | 12 |
+> | `WhiteLight` | 12 | 54 |
+> | `SpeakerCtrl` | 64 | 4 |
+>
+> **Nothing transfers.** A working note elsewhere in this project carried the rule as *"never write
+> GPIO 14 or 15"* — which happens to name the correct pair on 47.x, and on **57.x names GPIO 12
+> (the IR *illuminator*) and 15 (nothing at all), while leaving the real IR-cut pins 79/80
+> completely unguarded.**
+>
+> 🔑 **A rule that appears to protect you while pointing at the wrong hardware is worse than no
+> rule**, because it stops the check that would have found the right pins. Someone reading it on
+> the wrong platform concludes they have avoided the trap, and then drives into it.
+>
+> **State it as:** *never drive both `IrCut1B` and `IrCut2B` — read the pair from that unit's own
+> `hardinfo.bin`.* The Anyka lesson was that fixing **both** strings broke the filter while fixing
+> **one** would have worked, so **the hazard is the PAIR, and the pair is the invariant.** The
+> numbers were only ever one board's instance of it — the rule had encoded the example instead of
+> the principle.
+>
+> ⚠️ **Check for pin collisions on the unit in front of you.** On 47.x, **`4GCtrl` and `WifiCtrl`
+> are both GPIO 9** — driving "4G" touches the WiFi control line, i.e. the link the camera is
+> reachable over. On 57.x, `CallKey` and `SmokeAlarm` are both **17**. Neither collision is
+> guessable from the field name.
+>
 > 🔑 **`SpeakerCtrl = 64`, active low, is the two-way-audio unlock** — and it was *predicted*
 > before it was found, by analogy with the sibling camera's amplifier-enable pin.
 >
