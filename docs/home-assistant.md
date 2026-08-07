@@ -105,6 +105,42 @@ confirmed by re-read) → renamed to `camera.icam365_<slug>` (confirmed by re-re
 > before the rename. That is the difference between a hazard someone agreed with and one someone
 > saw.
 
+### 🔴 KNOWN LIMITATION — the 47.x tile renders BLACK, indefinitely [M]
+
+**`cloudcam_01` (the only 47.x unit) never displays in the browser**, while all four 57.x units
+render fine. JP confirmed it stays black rather than filling in late. Deprioritised 2026-08-07 —
+one camera, one platform.
+
+**What is measured, so nobody re-derives it:**
+
+| check | result |
+|---|---|
+| camera RTSP | ✅ `hevc 640×360` on demand, every attempt |
+| go2rtc stream `cloudcam_01` | ✅ loaded, correct source |
+| go2rtc MSE endpoint | ✅ HTTP 200 |
+| **time to first frame** | 🔴 **5.84 s** vs ~2.0 s for all four 57.x units |
+| tile in browser | 🔴 **black, permanently** |
+
+⚠️ **The 5.84 s is NOT the cause.** It was the obvious suspect — the camera stalls ~5 s after
+`PLAY` before sending a byte (RTSP negotiation itself takes 30 ms) — but a slow stream fills in
+late. **This one never fills in**, so the stall is a separate, real, and *insufficient* fact.
+
+🔑 **The stall is camera-side and deterministic. Four hypotheses were tested and refuted** — a
+keyframe wait (GOP is 3.2 s max and would vary; the measurement is constant), and ffmpeg probe
+tuning (`analyzeduration`/`probesize`/`nobuffer`/`low_delay` made it marginally *slower*). **No
+client-side option fixes it, so that whole direction is empty.**
+
+**Where to look next, untested [?]:**
+- **Browser-side decode.** 47.x has **no fallback**: `:8001/snapshot` returns **501 by design**, so
+  where a 57.x tile degrades to a JPEG, this one has nothing. If MSE cannot negotiate its HEVC
+  variant the tile is simply empty — which is exactly the observed symptom.
+- Whether its SPS/profile differs from the 57.x units in a way a browser rejects. Both report
+  `hevc 640×360`, so **the codec string is not the discriminator** and something finer is.
+- A go2rtc `#video=h264` transcode would sidestep decode entirely and is the cheapest test of
+  whether the problem is decode or transport.
+
+⚠️ **Do not conclude the camera is faulty.** Every layer up to the browser is measured working.
+
 ### 🔴 Refresh rate — do NOT tune this up
 
 **Two cameras died under ~1 Hz snapshot polling.** 3–5 s produced identical results with no
