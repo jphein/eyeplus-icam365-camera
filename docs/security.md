@@ -12,6 +12,32 @@
 > body was fixed first. **A page summary is a separate copy of the claim, not a pointer to it** —
 > and it is the copy most people read.*
 
+## 🔴 The threat model is stale in two dimensions — read this before the rest
+
+**This page's threat model was written for one platform and one network shape. Both changed.**
+The individual findings below are sound; **what has moved is the frame they sit in.**
+
+| dimension | when written | now |
+|---|---|---|
+| **Platform** | one build (Augentix **57.x**), two units | **two platforms** — 57.x and xmedia **47.x** — which differ in provisioning routes, identity reporting and endpoint conventions |
+| **Boundary** | VLAN isolation + WAN-deny were **the whole control set** | a **trusted, unauthenticated, state-mutating service now runs inside it** ([below](#what-actually-protects-these)) |
+
+> ## 🔑 The two joined, which is the part neither correction says alone:
+>
+> **"The firewall is intact" and "the cameras are isolated" used to be the same claim. They are now
+> different claims, and only the first is still true.**
+>
+> The WAN deny does exactly what it always did. **But isolation was never really about the
+> firewall — it was about there being nothing inside worth reaching.** A service that discloses
+> device identities and accepts adoption commands, reachable from at least one other VLAN, ends the
+> second claim without touching the first. **Anyone auditing the firewall will find it healthy and
+> conclude the cameras are isolated.**
+
+⚠️ **Scope, stated per finding rather than assumed:** everything below marked *"both cameras"* or
+*"these cameras"* was measured on **57.x**. Where a claim is build-scoped it says so (*"every unit
+of this build"*) and that is accurate. **What is unmeasured on 47.x is unmeasured, not inherited** —
+and 47.x is a different vendor's firmware stack, so nothing here transfers by family resemblance.
+
 ## 🔴 One root hash for the entire fleet, and it cannot be changed
 
 `/etc/shadow` is **mode 0775, 48 bytes, MD5-crypt (`$1$`), inside the read-only squashfs
@@ -77,6 +103,10 @@ default.)*
 
 **Verified on both cameras**, which were checked separately rather than one being assumed from
 the other — so this is a **firmware-family flaw, not a single bad unit**.
+
+⚠️ **Both of those cameras were 57.x.** *"Firmware-family flaw"* is precise and correct — and it is
+**not** a fleet claim. **[?] Unmeasured on 47.x**, which answers ONVIF unauthenticated but has not
+been asked for `GetUsers`. **Do not assume it leaks; do not assume it doesn't.**
 
 > ⚠️ **Changing the password does not help.** The same unauthenticated call returns whatever the
 > current password is. There is no configuration that closes this.

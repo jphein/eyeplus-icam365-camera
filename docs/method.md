@@ -488,6 +488,44 @@ sitting in plain sight in the author's own transcript.
 
 ---
 
+## 🚫 Over-scoping costs capability as silently as it costs safety — and that direction is harder to see
+
+Scope errors are usually discussed as a **safety** problem: a claim measured on one platform, applied
+to another, tells someone to do the wrong thing to a working device. That is real, and it is the
+direction everyone watches.
+
+**It runs the other way too, and the other way leaves no trace.**
+
+**The case:** *"never use the ONVIF integration for these cameras"* was correct — on **57.x**, where
+two physically distinct units return a byte-identical `unique_id` and the second silently takes over
+the first. It was then carried fleet-wide. **On 47.x, `GetNetworkInterfaces` returns a real per-unit
+MAC and the collision does not exist.** **[M]** So a blanket rule derived from one platform's defect
+was steering a working integration away from a platform that never had it.
+
+| direction | what it costs | how it surfaces |
+|---|---|---|
+| **Under-scoped** ("measured on 57.x") | someone re-measures something already known | ✅ **self-correcting** — the measurement agrees, cheaply |
+| **Over-scoped, unsafe** ("do X to these cameras") | someone acts on an untested platform | ⚠️ loudly — something breaks |
+| 🔴 **Over-scoped, prohibitive** ("never do X") | **a capability is abandoned that was always available** | ❌ **never** |
+
+> 🔑 **Nobody files a bug about a feature they were told not to use.**
+>
+> An over-scoped *prohibition* produces no error, no incident and no contradiction. **The missing
+> capability looks like the design.** Every later reader inherits the restriction as a fact about the
+> hardware, and the more carefully they follow the docs the less likely they are to discover it was
+> never true of their unit.
+
+**Practical consequence:** a **prohibition needs its scope stated at least as precisely as an
+instruction does** — arguably more, because an instruction that is over-scoped gets tested by
+someone following it, and a prohibition that is over-scoped is tested by nobody, ever.
+
+⚠️ **And the asymmetry cuts against the cautious instinct.** When unsure, the safe-feeling move is to
+widen a warning — *"just don't do it on any of them"*. That is not free. It is a permanent, silent
+capability cost paid by everyone downstream, in exchange for avoiding a risk that may not exist on
+their platform. **Widen the *measurement*, not the *prohibition*: say what was tested and where.**
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
