@@ -9,7 +9,7 @@
 
 | Endpoint | Method | Result |
 |---|---|---|
-| **`/snapshot`** | GET | **200, `image/jpeg`, ~25 KB, 640×360 baseline JPEG.** No auth. Both cameras. |
+| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. Both cameras. |
 | **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). |
 
 Everything else in 4826 paths returned 404 — **no AI, detection, motion, event, configuration or
@@ -21,7 +21,39 @@ authentication endpoint exists on `:8001`.** [M]
 curl -o frame.jpg http://192.168.1.21:8001/snapshot
 ```
 
-**Measured cost: ~54–90 ms, ~9.8 KB per frame.** [M] Cheap enough to poll at 1–2 fps.
+**Measured cost: ~32–90 ms per frame.** [M] Cheap enough to poll at 1–2 fps.
+
+### ⚠️ Frame size is a **distribution**, not a number
+
+This page previously gave the size **twice and inconsistently** — `~25 KB` in the table above and
+`~9.8 KB` here — and both were labelled measured, because **both were measured.** They are samples
+of a scene-dependent quantity, and quoting either as *the* size is the defect. Independent
+measurements to date, all **[M]**:
+
+| sample | source |
+|---|---|
+| **9.8 KB** | the low end, and the figure that propagated furthest |
+| ~25 KB | this page's table |
+| ~28.7 KB | 6 frames, `.23`, 2026-08-07 |
+| 33,546 B | HA VM, `.23`, 2026-08-07 |
+| 41 KB | [provisioning.md](provisioning.md) |
+| **56.8 KB** | the high end |
+
+**README.md already carried the correct statement** — *"9.8 KB – 56.8 KB, scene-dependent. **Do
+not budget bandwidth from one sample**"* — and every page that quoted a single figure was
+contradicting a warning this repo had already written down.
+
+> 🔑 **The instructive part is how the wrong shape survived.** Nobody measured badly. A single
+> sample got written as a scalar, was copied into other pages, and each copy read as corroboration
+> of the others. When the discrepancy finally surfaced, the natural move was to **pick a winner** —
+> and that would have replaced two honest samples with one confident wrong constant.
+>
+> **A range that disagrees with itself is not two claims to arbitrate between; it is evidence the
+> quantity is not a scalar.** Before reconciling two measurements, check whether the thing being
+> measured is allowed to vary.
+
+⚠️ A 3× error here changes the arithmetic for anyone costing a poll interval. **Budget from the
+top of the range**, not the middle and never the bottom.
 
 It matters more than a snapshot endpoint normally would, because it **sidesteps the HEVC
 problem entirely**. These cameras emit H.265 only, which Chrome and Firefox on Linux cannot
