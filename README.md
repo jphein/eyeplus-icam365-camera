@@ -168,7 +168,7 @@ cause looks like an improvement.
 | | |
 |---|---|
 | ✅ Video | RTSP, no auth — **H.265 only**, 1080p main / 640×360 sub + PCM A-law. ⚠️ **Use the substream**: 12.35 fps clean vs the mainstream's ~9.3 fps with dropped GOPs — [measured](#specifications) |
-| ✅ Snapshots | [`:8001/snapshot`](docs/vendor-api.md#snapshot-is-the-most-useful-thing-on-these-cameras) — 640×360 JPEG, ~70 ms, no auth. **The best thing on these cameras.** |
+| ⚠️ Snapshots | [`:8001/snapshot`](docs/vendor-api.md#snapshot-is-the-most-useful-thing-on-these-cameras) — 640×360 JPEG, ~70 ms, no auth. **The best thing on the 57.x cameras** — 🔴 **and absent on 47.x, which answers `501`.** Not a fleet capability [M] |
 | ✅ PTZ | ONVIF `ContinuousMove` and HA's `onvif.ptz`. No presets, but the mechanical limits are repeatable, so **a "go to a known corner" macro exists** — aim is recoverable, not irreversible |
 | ✅ Local provisioning | [No cloud account needed](docs/provisioning.md) |
 | ✅ **Day/night (IR-cut)** | **Vendor channel only** — `SET_DAYNIGHT`, [measured by the image going monochrome and back](#specifications). ONVIF cannot: the imaging operations do not exist |

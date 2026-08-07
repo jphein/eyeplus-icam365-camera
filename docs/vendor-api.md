@@ -1,5 +1,28 @@
 # The vendor API on port 8001, and the other ports
 
+> ## 🔴 PLATFORM SCOPE: this page is **Augentix 57.x only**. [M]
+>
+> Everything below was measured on 57.x units. **It does not hold on xmedia 47.x**, and the
+> difference is not cosmetic:
+>
+> | | 57.x (Augentix) | 47.x (xmedia, e.g. `.224`) |
+> |---|---|---|
+> | `:8001/snapshot` | ✅ 200, JPEG | 🔴 **HTTP 501 — deliberately unimplemented** |
+> | `/onvif/snapshot` | (unused) | ❌ HTTP 500, 0 bytes |
+> | RTSP paths | `/0/av0`, `/0/av1` | **`/H264`, `/H264/sub`** |
+> | Main stream | 1080p | **720p** — and ONVIF's resolution is *correct* here |
+>
+> 🔑 **The 501-vs-404 distinction is what makes this a finding rather than a failed search.**
+> `:8001` answers **404** for unknown paths and **501** for `/snapshot` — so the endpoint is
+> *recognised by the dispatcher and deliberately not implemented*, not a path someone failed to
+> guess. **Only that difference justifies changing a design**; "we couldn't find it" never does.
+> **[M]**, `lucid-camprobe` on `.224`, three attempts each spaced 4–6 s, deterministic.
+>
+> ⚠️ **Consequence for live view, and it breaks the standard pattern:** the JPEG-tile strategy
+> exists *because* JPEG needs no H.265 decoder. **47.x has no JPEG source at all**, so it needs a
+> transcode (go2rtc/Frigate) or no picture entity. See
+> [home-assistant.md](home-assistant.md).
+
 `Server: TAS-Tech IPCam`. Plain HTTP/1.1, **no authentication on anything**. `GET /` returns 404.
 
 ## The whole API is two endpoints
@@ -9,7 +32,7 @@
 
 | Endpoint | Method | Result |
 |---|---|---|
-| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. Both cameras. |
+| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** |
 | **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). |
 
 Everything else in 4826 paths returned 404 — **no AI, detection, motion, event, configuration or

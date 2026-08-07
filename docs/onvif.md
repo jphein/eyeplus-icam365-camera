@@ -26,8 +26,17 @@ Note the codec and framesize lies point in *opposite directions*: ONVIF is right
 resolution and wrong about the codec, while the SDP is right about the codec and wrong about the
 resolution. There is no single source to trust.
 
-> **Identify these cameras by MAC, never by serial** — both units report the same placeholder
-> serial.
+> **Identify 57.x cameras by MAC, never by serial** — every 57.x unit reports the same placeholder
+> serial, so it distinguishes nothing.
+>
+> ⚠️ **This is a 57.x rule, not a fleet rule. [M]** On **xmedia 47.x the serial is a real, per-unit
+> identity** that embeds the MAC (`cloudCam-<mac>`), which makes it the *most convenient correct*
+> identifier there — no DHCP lookup needed. **The same field is worthless on one platform and
+> authoritative on the other.**
+>
+> 🔑 **A rule of the form "never trust field X" is only ever true of a build.** Carried across a
+> platform boundary it does the opposite of its job: here it would send you to a DHCP lease to
+> re-derive something the device was telling you correctly.
 
 ### `SystemReboot` is a no-op
 
