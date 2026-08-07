@@ -1,7 +1,34 @@
 # Local provisioning — no cloud account needed
 
-These cameras can be joined to WiFi **without the vendor app and without a cloud account**,
-which is the reason they are usable at all on a network that denies them WAN access.
+> ## 🔴 PLATFORM SCOPE — READ BEFORE FOLLOWING ANY INSTRUCTION ON THIS PAGE
+>
+> **Everything here was measured on Augentix `57.x`.** The page was written when the fleet was two
+> units of one build, so it says *"these cameras"* throughout and means **57.x**.
+>
+> 🔴 **This is the one page where getting that wrong is destructive rather than merely imprecise.**
+> `/setwifi` sends `userid:"0"` over whatever binding a unit holds. Following a 57.x recipe on a
+> platform it was never tested against is **an instruction to do the wrong thing to a working
+> camera.**
+>
+> ### What is known about xmedia `47.x`
+>
+> | | |
+> |---|---|
+> | ✅ **[M]** `:20202` **is listening** on 47.x | ⚠️ **and that is not evidence the payload is the same.** An open port says a listener exists, not that it accepts this JSON, nor what it does with it |
+> | ✅ **[M]** 47.x has **three** provisioning routes | a **CGI** handler, a **P2P** command, and **BLE** — where 57.x has one HTTP endpoint |
+> | ✅ **[M]** 47.x scripts its own AP mode | `/home/ap/setup-hostap*.sh`, `start-ap.sh`, `stop-ap.sh` |
+> | 🔴 **UNMEASURED on 47.x** | whether this `/setwifi` payload is accepted · whether `userid:"0"` behaves the same · the AP-vs-station-mode split · the mandatory-field set · everything about durability |
+>
+> **The 47.x rows above are what has been observed, not a recipe.** No part of this page has been
+> tested on 47.x, and **nothing here has been widened to cover it by inference** — that is precisely
+> how the fleet-wide phrasing arose in the first place.
+>
+> ⚠️ **Unscoped and both-platforms look identical to a reader, and only one of them is knowledge.**
+> Where something below genuinely holds on both, it says so.
+
+These cameras — **57.x; see the scope banner** — can be joined to WiFi **without the vendor app and
+without a cloud account**, which is the reason they are usable at all on a network that denies them
+WAN access.
 
 The recipe was recovered by decompiling the iCam365 Android app (`com.tange365.icam365`, Tange
 Inc.) — specifically `com.tange.module.add.configure.NetworkConfigureWithHTTP`, which turns out
@@ -496,7 +523,7 @@ with a dead host. It was found in a packet capture, not by re-reading the config
 **Verify a revert behaviourally: resolve the name and look at the answer.** A grep for what you
 believe you deleted will agree with you.
 
-## 🔴 `/setwifi` cannot be called without the binding fields
+## 🔴 `/setwifi` cannot be called without the binding fields — **57.x [M]; 47.x unmeasured**
 
 Found while trying to change a camera's SSID **without** disturbing its cloud binding. Four
 payload variants, measured against the lab camera: [M]
@@ -522,7 +549,16 @@ payload variants, measured against the lab camera: [M]
 `ter:ActionNotSupported`, so the ONVIF wireless-configuration path does not exist on this
 firmware. `:20202/setwifi` is the only mechanism. [M]
 
-## ⚠️ `/setwifi` means different things in AP mode and station mode
+## ⚠️ `/setwifi` means different things in AP mode and station mode — **57.x [M]; 47.x unmeasured**
+
+> 🔴 **This is the hazard to scope hardest on the whole page.** The same request, accepted with the
+> same `200`, is **honoured in AP mode and silently ignored in station mode**. **Every "it just
+> works" note predates that discovery and was true only for the state it was tested in** — which is
+> the same failure as the scope problem, one level down: *a claim that was correct about the
+> condition it was measured under, carrying no record of that condition.*
+>
+> **47.x has two additional provisioning routes that have never been tested at all**, so there is no
+> basis for assuming the AP/station split even applies there.
 
 The same request, accepted with the same `200 OK`, does two entirely different things:
 
