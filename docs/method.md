@@ -797,6 +797,95 @@ a timeout tuned on one machine is a startup race on another.
 > answers a question nobody asked.
 
 ---
+## 🚫 A special case in a config is a **fossil of a failure** — and the mechanism is probably still broken
+
+A dashboard carried a hardcoded rule for one camera, `camera.10_0_10_223`, among rules that were
+otherwise all patterns. **[M] 2026-08-07**
+
+**The natural reading is *"someone handled an edge case"* — which sounds like diligence.** The
+correct reading is *"someone hit the general failure, patched that instance, and the patch looked
+like completion."*
+
+> 🔑 **A hardcoded exception points forward, not back. It is evidence the general mechanism is
+> broken *and still is*, because nothing about fixing the instance fixed the mechanism.**
+
+**Confirmed by measurement:** HA derives a `generic` entry's entity_id from the **host**, so an
+onboarded camera lands as `camera.10_0_10_<n>` and matches no dashboard rule. **The camera
+registers, the script exits 0, the dashboard renders — and the camera is invisible.** One person
+hit it, hardcoded around it, and camera #6 would have hit it again.
+
+**The check:** on finding a hardcoded exception, do **not** ask *"is this still needed?"* Ask
+**"what general failure produced it, and is that failure still live?"** *(Here the rule itself was
+dead by then, harmlessly. **The mechanism that required it was not.**)*
+
+Sits beside [first-found is a fact about the search](#-first-found-is-a-fact-about-the-search-not-about-the-system).
+
+---
+
+## 🚫 A redundant mechanism that is silently dead looks exactly like one that is working
+
+The same dashboard's `auto-entities` OR'd several include branches: `label: icam365`,
+`label: icam365-rtsp`, and name globs. The filters were verified to **resolve** — the right cameras
+came out — and reported as robust.
+
+**Measured: all 16 camera entities had `labels=[]`.** **[M]** Both label branches matched **nothing
+at all.** The whole thing rested on the name globs. **The belt was never fastened; the braces were
+doing all the work.**
+
+> **Testing the output cannot distinguish a live redundancy from a dead one — both produce the
+> correct set.** Only exercising each input path can.
+>
+> **The check: for any OR'd, fallback or redundant mechanism, verify that *each branch
+> contributes*, not that the result is right.** A branch matching nothing is invisible to a test
+> that asks *"does the right set come out?"*
+
+⚠️ **The consequence was concrete:** every camera was **one rename from vanishing**, and an earlier
+rename survived only because the new name happened to match a glob. **That was luck, reported as
+robustness.**
+
+### 🔑 These two entries are the same incident from opposite ends
+
+**The labels were meant to be the general mechanism. They were dead. So a hardcode was needed.**
+
+> **The fossil is the scar left by the dead redundancy** — and neither is visible to a test that
+> checks the output. One is the failure that already happened; the other is the failure that has
+> not happened yet **and will look exactly like the first one when it does.**
+
+---
+
+## 🚫 A safety test whose failure mode is the accident it prevents is not a test
+
+Firing a set of write-guards, the payload was **`touch /tmp/guardtest_benign`** rather than a real
+destructive command — **so a broken guard teaches you it is broken instead of demonstrating it** —
+and the proof that nothing ran was a follow-up **`ls`**, not the raised exception.
+
+> **An exception tells you the guard fired. Only the filesystem tells you the command didn't run.**
+
+**Two corollaries:**
+
+* ✅ **Every guard test needs a control.** Without one, *"everything was refused"* and *"the session
+  was dead"* are the same observation.
+* 🔑 **The rule generalises past guards, and it was applied unprompted today:** a live ONVIF
+  `unique_id` collision could have been demonstrated in a production HA by starting a config flow —
+  turning **[I]** into **[M]**. **But if it took over rather than aborting, it would have disturbed
+  a working camera.** **The demonstration's failure mode was the accident it demonstrates**, so the
+  two facts that establish it were reported instead. **Some things should stay `[I]`.**
+
+---
+
+## 🚫 One sample tells you the shape, not the set
+
+A note recorded that camera entities expose *"only `access_token`, `entity_picture`,
+`friendly_name`, `supported_features`"* — from inspecting **one** entity. **Across all 14, four more
+appear on some.** **[M]**
+
+> **State the behaviour, not the values.** *"No camera entity exposes a source URL"* survives a
+> larger sample **and was the load-bearing part anyway.**
+
+Same distinction as [GPIO pin numbers](#-when-a-safety-rule-turns-out-to-be-wrong-move-it-up-a-level-of-abstraction):
+**the shape transfers, the numbers don't.**
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
