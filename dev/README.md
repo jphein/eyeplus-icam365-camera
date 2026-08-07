@@ -67,10 +67,31 @@ cp /mnt/bin/probe /tmp/ && chmod +x /tmp/probe && /tmp/probe
 `chmod +x` there.** `/tmp` is tmpfs (~29 MB free) — no flash wear, gone on reboot, which is what
 you want while iterating.
 
-🔴 **NEVER name anything `firmware.bin`.** On these devices a file with that name triggers a
-flash via `sdc_tool` at boot — the one action that bricks rather than inconveniences. It fires
-from **four** paths on 47.x and **three are not on the card**, including `/tmp/firmware.bin`.
-**Guard the filename, not the location.** See [`../docs/root-access.md`](../docs/root-access.md).
+### 🔴 NEVER name anything `firmware.bin` — and note *when* it fires
+
+A file with that name triggers a flash via `sdc_tool` — the one action that bricks rather than
+inconveniences. **47.x has four trigger paths, 57.x has three, and on both platforms most are
+NOT on the card.** Measured from `start.sh` on each family:
+
+| path | when it fires |
+|---|---|
+| `/home/firmware.bin` | boot |
+| `/mnt/firmware.bin` | boot (the only one older docs covered) |
+| `/mnt/mmc01/0/firmware.bin` | boot, 47.x |
+| 🔴 **`/tmp/firmware.bin`** | **57.x: the CRASH / SHUTDOWN path** — after `umount /p2pcam`, in a branch whose sibling reads *"Crashed ? dump log…"* |
+
+🔴 **`/tmp` is the dangerous one and this page tells you to use `/tmp`.** Two reasons it is worse
+than the others:
+
+1. **`/tmp` is where everyone scratches a file.** `/home` at least looks like configuration.
+2. **[I]** It fires **when `p2pcam` exits or the unit shuts down — not at boot.** So a file
+   dropped there *arms* a flash that goes off later, at a moment nobody connects to the file they
+   created. **A delayed brick is worse than an immediate one, because the causal link is
+   invisible.**
+
+**Guard the filename, not the location** — the path list is an accident of which `start.sh` lines
+someone has read, and 57.x's third path was found only today. Name your builds anything else.
+See [`../docs/root-access.md`](../docs/root-access.md).
 
 ## What's here
 
