@@ -43,6 +43,84 @@ so read the corrections rather than older notes.
 > This is the same family as [the `200`-means-parsed rule](../README.md#the-one-thing-to-know),
 > and it is now recorded in [method.md](method.md#-the-pattern-and-the-habit-that-catches-all-of-it).
 
+---
+
+## 🔑 The fleet architecture — how the 5 cameras are actually wired, and why
+
+**Written as the deliverable's documentation. This is what is built, not what was planned.**
+**[M] 2026-08-07** unless marked.
+
+### The rule that shapes everything: the fleet does NOT use the ONVIF integration
+
+**Not a caution — an architectural decision, and the page must say why or someone will "improve" it
+back.**
+
+> 🔴 **Two 57.x cameras on the same firmware return a byte-identical ONVIF `unique_id`.** HA keys
+> the config entry, the device-registry `identifiers` **and** `connections`, and **every entity
+> `unique_id`** on it. **A collision does not error — the second camera silently takes over the
+> first.** You add camera five, camera one disappears, and nothing in any log explains it.
+> → [the collision section below](#-retracted-2026-08-06-deterministic-per-device-value--there-is-no-collision)
+>
+> ✅ **So cameras are added as `generic` config entries**, whose `unique_id` is a random ULID minted
+> by the config flow. **Collision is structurally impossible at any fleet size.**
+
+⚠️ **Scope:** this is a **57.x** defect. **47.x reports a real per-unit MAC and does not collide** —
+so *"never use ONVIF here"* is a 57.x rule, and applied fleet-wide it would push a working
+integration off a platform that never had the problem.
+
+### Per-camera capability is NOT uniform — the dashboard must not assume it is
+
+| | 57.x (`.223`, `.228`, `.230`) | **47.x (`.224`)** |
+|---|---|---|
+| JPEG snapshot | ✅ `:8001/snapshot` | 🔴 **HTTP 501 — deliberately unimplemented** |
+| Live view | JPEG tile, no decode anywhere | ⚠️ **RTSP only** — `webrtc-camera`, or no picture |
+| RTSP paths | `/0/av0`, `/0/av1` | **`/H264`, `/H264/sub`** |
+| Main resolution | 1080p | **720p** |
+| Can carry an HA label | ✅ registry entity | ❌ **YAML ffmpeg — no registry entry, so no label** |
+
+🔴 **A generator that assumes `:8001/snapshot` produces a broken tile for `.224`** — and **a broken
+tile still renders**, so the generator reports success.
+
+### How a camera reaches the dashboard — and the step the whole thing hangs on
+
+`custom:auto-entities` matches by **entity-id glob** and **label**. Onboarding therefore must:
+
+1. create a `generic` config entry **through the real config-flow API**, then
+2. 🔴 **rename** `camera.10_0_10_<n>` → `camera.icam365_<n>`, and
+3. **apply the `icam365` label.**
+
+> ⚠️ **HA derives a `generic` entry's entity_id from the HOST**, so an un-renamed camera lands as
+> `camera.10_0_10_<n>` and **matches no dashboard rule. It registers, the script exits 0, the
+> dashboard renders — and the camera is invisible.**
+>
+> 🔴 **So the "dynamic" property is closed by a script step, not by a property of the system.**
+> Record it as a **known conditional, not as done.** The onboarding script fails non-zero if the
+> step is skipped, which is the best available mitigation short of the custom integration.
+
+### ⚠️ Two `auto-entities` branches are dead — and they are dead for OPPOSITE reasons
+
+Measured: `label:icam365` → 3 entities ✅ live · `label:icam365_rtsp` → none ❌ ·
+`integration:icam365` → 0 entities ❌
+
+| branch | why dead | keep? |
+|---|---|---|
+| `integration: icam365` | **forward-wiring** — the custom component is not deployed yet. It is what will let discovery land **with no dashboard edit** | ✅ **keep** |
+| `label: icam365_rtsp` | 47.x is a **YAML ffmpeg camera with no registry entry**, so it *cannot* carry a label | ✅ **keep** |
+
+> ## 🔑 A fossil and a forward-wire are both dead branches, and they are opposite things.
+>
+> **A fossil is evidence a mechanism already failed.** **A forward-wire is a mechanism not yet
+> switched on.** Identical from the outside — **and the reader cannot tell them apart, which is the
+> entire problem.**
+>
+> **The fix is not deletion. It is that each says which it is.** Deleting a forward-wire trades a
+> documented intention for a future edit; leaving either unlabelled invites the next reader to
+> assume a redundancy that isn't there — **which is exactly how a hardcoded per-camera exception
+> came to exist here in the first place.**
+
+*(A third branch — a hardcoded `entity_id` for one camera — **was** a true fossil and has been
+removed, replaced by a comment. It had outlived its condition within hours of being written.)*
+
 ## Entities
 
 Per camera, from the ONVIF integration:

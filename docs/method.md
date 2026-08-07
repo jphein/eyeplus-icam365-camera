@@ -995,6 +995,52 @@ Companion to [one sample tells you the shape, not the set](#-one-sample-tells-yo
 unnecessary absolute. **Both are fixed by measuring before writing rather than after.**
 
 ---
+## 🔑 A fossil and a forward-wire are both dead branches — and they are opposite things
+
+A config carried three dead `auto-entities` include rules. **Two should be kept and one was
+correctly deleted, and nothing about them from the outside says which is which.** **[M] 2026-08-07**
+
+| dead branch | what it actually is | verdict |
+|---|---|---|
+| a **hardcoded per-camera `entity_id`** | 🔴 **fossil** — the general mechanism failed, someone patched the instance | ✅ **delete** |
+| `integration: <not-yet-deployed>` | ✅ **forward-wire** — a mechanism not switched on yet, and the thing that will let discovery land with **no future edit** | ✅ **keep** |
+| `label: <cannot-be-applied>` | ✅ **forward-wire** — the platform in question is a YAML entity with no registry entry, so it *cannot* carry a label | ✅ **keep** |
+
+> **A fossil is evidence a mechanism already failed. A forward-wire is a mechanism not yet switched
+> on.** They are **indistinguishable from the outside** — both are branches that match nothing.
+>
+> 🔴 **The fix is not deletion. It is that each says which it is.** Deleting a forward-wire trades a
+> documented intention for a future edit. Leaving either unlabelled invites the next reader to
+> **assume a redundancy that is not there** — which is how the fossil came to exist in the first
+> place.
+
+⚠️ **Note that the correct action is opposite for the two**, and the wrong one is defensible in both
+directions: *"remove dead code"* deletes the forward-wire, *"it's documented intent"* keeps the
+fossil. **Neither heuristic survives contact with the other case, so the classification has to be
+written down rather than re-derived.**
+
+---
+
+## 🚫 Read state immediately before asserting it, not at the start of the analysis
+
+**Three times in one session I reported something that had already changed** — twice carrying
+questions as open after they were answered, once calling a config rule a live fossil **after it had
+been removed.** Every one was a correct reading of a snapshot taken slightly too early, then
+reasoned from as if it were current.
+
+> **The failure is not "I read stale data". It is that reading and asserting were separated by the
+> analysis**, and the analysis is exactly when things move — because other people are acting on the
+> same system while you think about it.
+
+**The discipline: re-read the state in the same breath as the claim.** A survey at the start of the
+work is for *orientation*; it is not evidence at the end of it.
+
+⚠️ **And this bites hardest for whoever is checking everyone else's claims**, because the checker's
+work is *all* analysis between a read and an assertion, and their output is *only* claims about
+current state. **The role most responsible for catching stale assertions is structurally the most
+likely to make them.**
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
