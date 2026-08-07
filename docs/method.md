@@ -110,6 +110,33 @@ same standard as addition.
 
 ---
 
+## 🚫 The dead camera looked *healthiest* — the failure mode optimises for the check we were using
+
+**This is why every human check failed on the destroyed camera, and it is the part worth
+carrying.** [M, 2026-08-07]
+
+After `icam365-01` was physically destroyed, `/api/camera_proxy` kept serving **HTTP 200, a
+correct-looking length, and byte-identical JPEG data forever.** A real driveway tile changes
+constantly and *occasionally looks wrong* — glare, weather, motion blur, a truck mid-frame. A
+frozen one is **always the same clean, well-exposed frame.**
+
+> 🔴 **So on the only criterion anyone was actually applying — "does this tile look right?" —
+> the dead camera scored better than the working ones.** Nobody was consciously scoring on
+> image quality; that is exactly why it worked. The failure mode was optimising for the
+> unstated check.
+
+**The general shape, and it is not limited to cameras:** when a check is subjective, ask what a
+*broken* system would score on it. A cache, a stub, a placeholder and a frozen buffer all tend
+to produce output that is **cleaner than reality**, because reality is noisy. **Suspiciously
+tidy output is evidence, and the instinct reads it as reassurance.**
+
+**The fix is not vigilance.** Liveness is only observable **across time**, so it has to be
+measured that way: two fetches and a diff. That is now a continuous check rather than a lesson
+— `icam365.realm.watch`'s `camera.py` compares consecutive snapshots and warns on an identical
+streak, so the one check that caught it once runs forever.
+
+---
+
 ## 🚫 One concept, four grammars — `== "Yes"` silently deletes a real capability
 
 `GET_FEATURE` (32804) encodes support **four different ways in one JSON object**, measured in

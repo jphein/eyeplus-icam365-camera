@@ -138,6 +138,26 @@ Anyone working from the constants table reaches for `848` — it is the one *nam
 `SPEAKERSTART`. **Current firmware is driven with `818`, which the table names
 `IOTYPE_USER_IPCAM_SETPASSWORD_REQ`.** The right command has an actively misleading name.
 
+> ### 🔴 And the reference implementation in this repo embodies the trap. Found 2026-08-07. [M]
+>
+> **`icam365_p2p.py`'s own `Cmd` class has `SPEAKERSTART = 848` — the deprecated path — and
+> does not contain `818` at all.**
+>
+> So the warning above and the code beneath it disagree, and the code wins by default: it
+> offers the wrong constant under the *obvious, correct-sounding* name, while the working
+> command is absent. **Anyone who looks it up does the wrong thing while believing they
+> consulted the source** — which is worse than an undocumented trap, because the act of
+> checking is what defeats you.
+>
+> Fixed in the consumer rather than the client (`icam365.realm.watch`'s `const.py` defines
+> `SPEAKER_START = 818` and says loudly not to use `Cmd.SPEAKERSTART`), because the client is
+> vendored **byte-identical** and that guarantee is worth more than the edit.
+>
+> **The general rule:** when a doc warns about a hazard, check whether the repo's own code
+> reproduces it. A prose warning next to a contradicting implementation is not a warning —
+> it is a **second** trap, and the reader resolves the conflict in favour of the code every
+> time.
+
 ```
 ->  818, payload SMsgAVIoctrlAVStream(channel=5, 0)     ack (1,(818,0)) = accepted
 ->  raw G.711A frames, DRW on channel 5                 NOT IOCTRL on channel 0
