@@ -189,9 +189,9 @@ cause looks like an improvement.
 | ONVIF `unique_id` | `3a80ec:…:3a80f1` | `3ab284:…:3ab289` |
 | Firmware | `57.0.8.0` | `57.0.2.0` — **older** |
 | Paired | ⚠️ **unproven** — see the retraction below | **local `/setwifi`, `userid:"0"`** [M] |
-| **Role** | 🔴 **production — going outside, by the cars** | 🧪 **lab — expendable** |
+| **Role** | ☠️ **DESTROYED 2026-08-06** — smoke from the SD-card slot; never to be re-energised. ~~production — going outside, by the cars~~ | 🧪 **lab — expendable** |
 | Extra open port | — | `3576`, purpose unknown |
-| Aim | untouched — **PTZ allowed, but deliberate** ([why](docs/ptz.md#ptz-on-icam365-01-allowed-deliberately-jp-2026-08-06)) | ⚠️ needs physical re-aiming after PTZ testing |
+| Aim | ☠️ moot — unit destroyed. ~~untouched; PTZ allowed but deliberate~~ | ⚠️ needs physical re-aiming after PTZ testing |
 
 > ### ❌ RETRACTED 2026-08-06: "identify these cameras by `unique_id`"
 >
@@ -247,13 +247,30 @@ cause looks like an improvement.
 > the tag. A regex for `HwAddress>` silently matches nothing, and a script that then reports
 > "changed" is reporting its own parse failure. Verify the artefact, not the exit code.
 
-### 🔴 Operational rules — `icam365-01` is production
+### ☠️ Operational rules — ~~`icam365-01` is production~~ — **the unit was DESTROYED 2026-08-06**
 
-**`icam365-01` is the camera going outside, up by the cars.** `icam365-02` is the lab unit.
-That division was ambiguous in the source notes and has been settled explicitly, because it
-decides which unit the destructive findings apply to.
+> **`icam365-01` burned out on 2026-08-06** — smoke from the SD-card slot, ~50 minutes into a boot
+> with a card inserted. **It is never to be re-energised.** Full account in
+> [docs/home-assistant.md](docs/home-assistant.md) and [docs/method.md](docs/method.md); the
+> incident analysis and its complete flash dump are in the project memory
+> `carcam-destroyed-archive`.
+>
+> **The rules below are kept, not deleted.** Three of the four are now about a unit that no longer
+> exists — but they are the *reasoning* that should transfer to whichever unit takes the outdoor
+> slot next, and that unit will be a freshly-unbagged one going somewhere hard to reach. **Read
+> them as a template, not as current state.**
+>
+> ⚠️ **Why this sat here uncorrected for a day**, which is the more useful lesson: the destruction
+> *was* written up promptly — in `docs/home-assistant.md` and `docs/method.md`, where it was
+> discovered. **It never travelled to the README, which is what a new reader opens first.** A
+> correction filed only where it was found is a correction the next person will not see. **When a
+> premise dies, grep the whole repo for it** — not just the page you were on.
 
-Four rules follow, and a future reader will otherwise violate all of them:
+**`icam365-01` was the camera going outside, up by the cars.** `icam365-02` is the lab unit.
+That division was ambiguous in the source notes and was settled explicitly, because it
+decided which unit the destructive findings applied to.
+
+Four rules followed, and a future reader would otherwise violate all of them:
 
 * **PTZ on `icam365-01`: deliberate, never casual.** The aim cannot be restored to a *chosen* framing, though [a known corner is reachable](docs/ptz.md), and
   the camera will be up a ladder. The controls **are** present in HA — JP restored them on
