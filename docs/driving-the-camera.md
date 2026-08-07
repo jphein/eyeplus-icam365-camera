@@ -84,8 +84,48 @@ so it cannot produce a meaningful negative.**
 > not that the fact was unknown, it is that a plausible neighbouring constant was used from memory.
 
 **Scope, deliberately narrow: n = 1, and on 47.x only.** This says binding does not kill PPCS *on
-this platform*. It is **not** a fleet claim, and the 57.x Augentix units remain unmeasured — a
-same-question probe there returned silent, on an undetermined port, and is being re-checked.
+this platform*. It is **not** a fleet claim, and the 57.x Augentix units remain unmeasured.
+
+### 🔴 `:32108` is PER-BOOT NONDETERMINISTIC — present on some boots, absent on others [M]
+
+**The most operationally important thing on this page, and it means "binding" was the wrong
+variable all along.** Measured on `.224`, 2026-08-07, ~20 samples across **one continuous boot**
+with uptime climbing throughout (so no reboot inside the window):
+
+```
+up=1630  l32108=0  p2p=1  any=9
+up=1745  l32108=0  p2p=1  any=9
+   … 16 more samples …
+up=2506  l32108=0  p2p=1  any=9
+```
+
+**42 minutes in, `p2pcam` running the whole time, nine other UDP sockets bound, and `:32108` never
+appeared.** On an *earlier* boot of the **same camera** it was bound with 2 sockets and answered
+LanSearch **3/3**.
+
+| | |
+|---|---|
+| ❌ **Not** "the socket binds late" | 20 samples over 42 min say it never binds on that boot |
+| ❌ **Not** "`p2pcam` is dead" | the process is alive and 9 other sockets are bound |
+| ✅ **Per-boot** | the same camera, same firmware, same binding state, **different boots** |
+
+> 🔑 **`p2pcam` running is not evidence that PPCS is reachable.** Process liveness and socket
+> presence are independent here — which makes `ps` the wrong instrument and `netstat -lnu` the right
+> one. This is *"verify effects, never statuses"* applied to a process table.
+
+**Why this matters more than the binding question:** both operators were varying **binding**,
+because binding was what had recently changed. **The variable that actually moves is which boot you
+caught the camera on.** A silent LanSearch is therefore *expected* on some fraction of boots, and a
+probe returning nothing may be entirely correct about a camera that is entirely healthy.
+
+⚠️ **Consequence for anything that reads PPCS once and remembers the answer:** a capability read
+taken on a no-socket boot will fail, and **nothing about that failure is permanent.** Retry after a
+reboot before concluding a unit lacks a capability. (This is now handled explicitly in
+`icam365.realm.watch` — see its `DESIGN.md §5c`.)
+
+**Still [I] for the mechanism, [M] for the observation.** n = 1 camera, 2 boots — but many samples
+*within* each boot, which is what makes "never bound" solid rather than a snapshot. The cause is
+unknown: a startup race, a cloud-reachability dependency at init, or something else.
 
 ---
 
