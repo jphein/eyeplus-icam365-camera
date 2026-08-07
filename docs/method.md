@@ -631,6 +631,57 @@ property is about provenance, not shape.
 
 ---
 
+## 🚫 A zero from `grep` on a JFFS2 image is not an absence
+
+**Searching the archived flash dumps for `firmware.bin` returned zero hits across all six
+partitions.** It was nearly reported as *"57.x has no device-side trigger paths"* — **on the brick
+hazard**, the most expensive thing in this project to be wrong about. **[M] 2026-08-07**
+
+**The control that killed it:**
+
+| string | lives as | hits in `mtd5.bin` |
+|---|---|---|
+| `custom_init.sh` | **filename** | 1 ✅ |
+| `hardinfo.bin` | **filename** | 1 ✅ |
+| `start.sh` | **filename** | 3 ✅ |
+| `DeviceInfo` | **content** of `hardinfo.bin` | **0** ❌ |
+| `BoardType` | **content** of `hardinfo.bin` | **0** ❌ |
+
+`DeviceInfo` and `BoardType` are **known** to be inside `hardinfo.bin` — that file was read verbatim
+off two live cameras. **Grep cannot see them.** JFFS2 stores directory-entry names in the clear and
+**compresses data nodes**, so a raw image is searchable for *filenames* and blind to *contents*.
+
+> **A zero here is indistinguishable from "the string is in a compressed node."** Extract the
+> filesystem (`jefferson`; `binwalk` identifies JFFS2 but will not extract it) or do not claim an
+> absence.
+
+### 🔑 The trap is sharper than "validate your instrument"
+
+**The obvious validation is to grep for something you know is in the image — and a filename is
+exactly what comes to hand.** It passes. **It proves nothing**, because filenames and file contents
+live in different structures with different visibility.
+
+> **Validate with a string you independently know is in the *content*, not merely in the image.**
+
+### ✅ And it completes a pair with a rule already in this repo
+
+| failure | rule |
+|---|---|
+| Control shares **too much** with the subject — same hardcoded path, so one wrong constant breaks both | *"a control shares the failure modes of what it controls for"* — it was never independent evidence |
+| 🔑 Control shares **too little** — exercises a different mechanism (dirent names) than the measurement (compressed data) | **it never tested the failure mode at all**, and passes for a reason unrelated to the question |
+
+> **A control must share the *mechanism* and not the *assumption*.** Both errors produce a control
+> that passes while the measurement is meaningless, and they are opposites — which is why "add a
+> control" is not by itself advice.
+
+⚠️ **And the cheap route was not the archive.** A live 57.x unit with a root shell answers this with
+`cat /bak/start.sh` — one command, plaintext, no extraction. **The forensic path was chosen because
+it touched no hardware, which is a good instinct that pointed at the hard way round.** When a
+hands-off route turns out to need a decompressor, check whether someone else's hands are already on
+a device that just prints the answer.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
