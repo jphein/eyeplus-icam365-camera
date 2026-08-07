@@ -224,11 +224,30 @@ commented-out serial console permanently.
 /home/alarm.wav
 ```
 
-**[I]** `devParam.dat` is the obvious candidate for the WiFi credentials and the cloud binding —
-which makes it the place to look for
-[why some units forget their WiFi on a power cut](provisioning.md) and others do not. It is on
-`mtd4`, a separate partition from the rootfs. **Not yet read; recorded as the next thing to look
-at.**
+~~**[I]** `devParam.dat` is the obvious candidate for the WiFi credentials and the cloud binding…
+**Not yet read; recorded as the next thing to look at.**~~
+
+> ## ✅ CONFIRMED 2026-08-07 — `[I]` → `[M]`. It was read, and it is the WiFi store.
+>
+> **Measured by `nebula-shellhunt` on `.223`, from a pre-contamination `mtd4` dump:**
+> `devParam.dat` (1004 B, mode `----------`) holds, as **plain ASCII**, the WiFi **SSID**, the WPA
+> **PSK**, an **admin username** and a short **numeric credential**. `/home/extraParam.dat`
+> (5120 B, also mode `000`) is a second locked store, mostly empty.
+>
+> 🔑 **This closes a standing question and joins up two earlier results.** It is the file whose
+> deletion loses the network configuration — which is why `p2pcam` calling `remove()` on eleven
+> `/home` paths matters, and it is the missing link in
+> [why some units forget their WiFi on a power cut](provisioning.md).
+>
+> **Values are deliberately not recorded** — not here, not in scratch. The finder characterised the
+> file and destroyed the extraction workspace without writing the contents down. **Structure only;
+> this repo is public.** Security consequences: [security.md](security.md).
+>
+> ⚠️ **The prediction was registered before the measurement**, in this paragraph and again in the
+> incident analysis for the destroyed unit. **It was right — which is worth exactly as much as the
+> fact that it was written down first.** An inference confirmed after the fact by someone who knew
+> the guess is much weaker evidence than one recorded in advance, and the only thing separating the
+> two is the timestamp.
 
 ## Credentials
 

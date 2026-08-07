@@ -7,7 +7,9 @@ cloud blocked. First set up **2024-09-22**; revived, reverse-engineered and docu
 "iCam365" is the name on the box and the app; the hardware identifies itself as **EYEPLUS**.
 
 > 🔴 **These cameras leak their administrator password to anyone who asks, unauthenticated.**
-> VLAN isolation is the only thing protecting them. **[Read security.md first.](docs/security.md)**
+> VLAN isolation is what protects them at the boundary — ⚠️ **and since 2026-08-07 the boundary is
+> no longer sufficient**: a trusted, unauthenticated, state-mutating service now runs *inside* it.
+> **[Read security.md first.](docs/security.md)**
 
 ## The one thing to know
 

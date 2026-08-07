@@ -1,7 +1,16 @@
 # Security
 
-> 🔴 **These cameras have no authentication worth the name. VLAN isolation is the only control
-> protecting them, and it is load-bearing.**
+> 🔴 **These cameras have no authentication worth the name.** VLAN isolation is load-bearing and
+> remains the control that matters at the boundary.
+>
+> ⚠️ **But it is no longer the *only* control in play, and the page used to say it was.** Since
+> 2026-08-07 a **trusted, unauthenticated, state-mutating service runs inside the boundary** — see
+> [What actually protects these](#what-actually-protects-these). **The boundary is intact; it is
+> not sufficient.**
+>
+> 🔑 *Corrected here on the second pass: the same claim appeared twice on this page and only the
+> body was fixed first. **A page summary is a separate copy of the claim, not a pointer to it** —
+> and it is the copy most people read.*
 
 ## 🔴 One root hash for the entire fleet, and it cannot be changed
 
@@ -43,7 +52,8 @@ is why an earlier sweep concluded the whole command range was dead):
 | `id=6`–`14` | recognised; return empty pending arguments |
 
 **Anything that can open a TCP connection to the camera VLAN can read the device's internal
-state.** VLAN isolation remains the only control, exactly as for the credential leak, and this is
+state.** VLAN isolation remains the only *device-side* control (⚠️ **and no longer a sufficient one
+— [see below](#what-actually-protects-these)**), exactly as for the credential leak, and this is
 a second independent reason the isolation is load-bearing rather than belt-and-braces.
 
 ⚠️ **`id=5` is not to be actuated casually.** If an output redirect can be made to succeed it
@@ -70,6 +80,41 @@ the other — so this is a **firmware-family flaw, not a single bad unit**.
 
 > ⚠️ **Changing the password does not help.** The same unauthenticated call returns whatever the
 > current password is. There is no configuration that closes this.
+
+## 🔴 Cleartext credentials on flash, protected by a file mode and nothing else
+
+**`/home/devParam.dat` — 1004 bytes, mode `----------` — contains as plain ASCII: the WiFi SSID,
+the WPA PSK, an admin username and a short numeric credential.** **[M]**, `nebula-shellhunt` on
+`.223`, read from a pre-contamination `mtd4` dump. `/home/extraParam.dat` (5120 B, also mode `000`)
+is a second locked store, mostly empty. **[M]**
+
+**Values are not recorded anywhere** — not in this repo, not in scratch. The file was characterised
+and the extraction workspace destroyed without the contents being written down.
+
+### Why the file mode is not a control here
+
+Mode `000` stops nothing that matters on this platform, because three other facts sit alongside it:
+
+| | |
+|---|---|
+| **Anything already executing on the device reads it** | every process on these units runs as **root**; the mode excludes no one who is present |
+| 🔴 **One root hash for the entire fleet** | MD5-crypt, **world-readable in the read-only squashfs**, and therefore **unchangeable in place** — see [the top of this page](#-one-root-hash-for-the-entire-fleet-and-it-cannot-be-changed) |
+| 🔴 **A login prompt is live on the UART** | `::respawn:-/bin/login` on `/dev/console` (`ttyAS0`) — physical access plus the fleet hash is a shell |
+
+> **So the protection on the WiFi PSK is a permission bit on a device where every caller is root,
+> guarded by a password that is identical on every unit and cannot be changed.** Stated plainly:
+> **there is no protection.** Anyone who reaches a shell — over the network, or with a UART clip and
+> the fleet hash — reads the WiFi credentials of the network these cameras sit on.
+
+⚠️ **The blast radius is the WiFi network, not the camera.** A leaked admin password on a camera
+that already discloses it unauthenticated costs little. **The PSK of the SSID the fleet lives on is
+a different class of loss** — and per this project's standing decision the legacy SSID cannot be
+retired without a physical visit to every unit, so rotating it is expensive.
+
+**This is also the file that holds the WiFi configuration** — see
+[root-access.md](root-access.md#-home--where-the-device-identity-lives), where a standing `[I]` was
+upgraded to `[M]` by this measurement, and [provisioning.md](provisioning.md) for what its loss
+does.
 
 ## Everything else is unauthenticated too
 
