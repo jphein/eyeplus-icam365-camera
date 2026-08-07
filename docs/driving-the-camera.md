@@ -127,6 +127,49 @@ reboot before concluding a unit lacks a capability. (This is now handled explici
 *within* each boot, which is what makes "never bound" solid rather than a snapshot. The cause is
 unknown: a startup race, a cloud-reachability dependency at init, or something else.
 
+#### ✅ RESOLVED same day — it is **not** nondeterministic. It is cloud reachability. [M]
+
+The heading above is **kept, not corrected**, because the reasoning that produced it was sound and
+the correction is the useful part. The last line guessed three candidates; **the second one was
+right**, and the camera says so itself. `/tmp/icam365.log` on `.224`, a no-socket boot:
+
+```
+[TciStart] is_registered:1
+[waitUntilNetworkReady] wlan0: <addr>
+[TcpConnect] Connect to ep.tange365.com: Connection refused(-11)   x7
+   backing off 2 -> 4 -> 8 -> 16 -> 32 -> 64 s
+```
+
+**`p2pcam` is stuck retrying cloud bootstrap and never advances past it.** The LanSearch listener is
+downstream of that bootstrap, so `:32108` is never reached. The camera VLAN is default-deny to WAN by
+policy, so `ep.tange365.com` is unreachable — **and the one boot that had the socket was during an
+open WAN window.** One variable explains all three boots.
+
+| the old frame | the measured one |
+|---|---|
+| "per-boot, sometimes it binds" | **PPCS is down whenever the camera cannot reach a cloud endpoint** |
+| a coin flip | a **stable, predictable property of this network** |
+| retry on the next boot and hope | rebooting changes nothing while the VLAN stays default-deny |
+
+> 🔴 **The honest consequence, which is less comfortable than the original finding:** under
+> default-deny, PPCS is expected to be down **essentially always** on this VLAN. Every
+> PPCS-dependent feature is gated behind a cloud connection that policy forbids. "Sometimes it
+> doesn't bind" invites treating a failure as luck; it is not luck, and no amount of retrying will
+> fix it.
+
+**What survives from the section above, unchanged and still important:**
+
+* **`ps` is the wrong instrument.** `p2pcam` alive says nothing about PPCS reachability. Measured
+  repeatedly, in both directions.
+* **A PPCS negative is not a property of the unit.** It was never a broken camera.
+* **Binding was the wrong variable**, which was the original insight and is still correct.
+
+⚠️ **[I] on causation, [M] on the mechanism.** The retry loop and the correlation (1 of 3 boots, the
+cloud-reachable one) are measured; a controlled test is not. **The clean test needs no WAN window:**
+point a camera's `ep.tange365.com` at the local cloud on the LAN and watch for the socket. If it
+binds, the local cloud restores PPCS offline — which would make it considerably more than a pairing
+convenience.
+
 ---
 
 ## 3. Authentication — required, and enforced device-side
