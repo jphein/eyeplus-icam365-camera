@@ -547,6 +547,18 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 
 ## Specifications
 
+> 🔴 **PLATFORM SCOPE: measured on Augentix `57.x`.** When this section was written, **every known
+> unit was 57.x** — so it was true of the entire fleet, and correctly scoped to the units in hand.
+> **The fleet then grew an xmedia `47.x` platform and the section silently became a fleet-level
+> claim it was never measured as.**
+>
+> **Nothing in it is wrong.** A reader deriving *"these are the specs of the cameras here"* would be
+> inferring something nobody wrote and nobody measured — and **`:8001/snapshot` already disagrees
+> across platforms** (200 on 57.x, **501** on 47.x), on the most basic axis there is.
+>
+> *(Registered by its own author rather than found in review — see
+> [vendor-api.md](docs/vendor-api.md) for the 47.x differences.)*
+
 Measured on the units in hand across 2026-08-05/06. Every row is **[M] measured** or
 **[I] inferred**; a row marked **[?]** is *unknown*, not *absent* — those are in
 [§ What is still unmeasured](#what-is-still-unmeasured).

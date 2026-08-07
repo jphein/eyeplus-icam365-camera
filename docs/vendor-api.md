@@ -16,7 +16,28 @@
 > `:8001` answers **404** for unknown paths and **501** for `/snapshot` — so the endpoint is
 > *recognised by the dispatcher and deliberately not implemented*, not a path someone failed to
 > guess. **Only that difference justifies changing a design**; "we couldn't find it" never does.
-> **[M]**, `lucid-camprobe` on `.224`, three attempts each spaced 4–6 s, deterministic.
+>
+> **Both halves of the control are now measured, on both platforms:**
+>
+> | | |
+> |---|---|
+> | **47.x** (`lucid-camprobe`, `.224`) | `/snapshot` → **501**; `/image` and `/cover.jpg` → **404**. Three attempts each, deterministic. **So 47.x does *not* answer 501 to everything — it reserves it.** **[M]** |
+> | **57.x** (`nebula-shellhunt`, `.223`) | 8 paths probed; unknown paths → **404 uniformly**; 🔴 **no 501 anywhere on 57.x.** **[M]** |
+>
+> ✅ **So the platforms use different conventions for the same absence, and 501 is not either one's
+> "unknown path" answer.** **[I]** the 47.x server knows about `/snapshot` and declines it.
+>
+> 🔑 **This is the same distinction this repo already established one layer up** — ONVIF's
+> `500 + ter:ActionNotSupported` (*dispatched and declined*) versus a bare `400` (*unknown to the
+> dispatcher*) — **reappearing in plain HTTP.** A declined handler is a much better prospect than an
+> absent one: ✅ **[I] it may be re-enableable with root on a 47.x unit**, where an absent handler
+> could not be.
+>
+> ⚠️ **The caveat that made this solid is worth keeping visible.** The upgrade was offered
+> conditionally — *"it rests on 47.x using 404 for genuinely unknown paths; one probe of a nonsense
+> path settles it."* **That control already existed**, in the other agent's original measurement,
+> unseen by the person who asked for it. **Two agents each held one half and neither could see the
+> other's.**
 >
 > ⚠️ **Consequence for live view, and it breaks the standard pattern:** the JPEG-tile strategy
 > exists *because* JPEG needs no H.265 decoder. **47.x has no JPEG source at all**, so it needs a

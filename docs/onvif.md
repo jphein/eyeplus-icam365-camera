@@ -107,6 +107,23 @@ Those last two are the reason Home Assistant can never produce motion sensors fo
 
 ## The ISAPI surface on port 80 is a dead end
 
+> ### ✅ Behaviourally confirmed against an unrelated camera, years apart
+>
+> `:80/` **302-redirects to `/index.asp`, which serves an empty reply.** **[M]**, `.223`.
+>
+> A day-one external report on a **GK7102-era** camera (`P05-7-C`, also `Ginatex-HTTPServer`)
+> describes it exactly: *"there is no way to use web browser to access any settings … it's redirect
+> to index.asp which is not loaded."* **[R]**
+>
+> 🔑 **Identical behaviour, different SoC vendor, years apart.** The firmware-stack identification —
+> **retracted at the *silicon* level, kept at the *firmware* level** — is now confirmed on a
+> **behavioural** detail rather than a banner string. **That is the stronger kind of evidence, and
+> precisely the kind the original vendor-string chain could never have produced:** a shared banner
+> shows two builds share a *name*; a shared bug shows they share *code*.
+>
+> Also re-confirmed on `.223`: `:80/onvif/snapshot` → empty reply, connection closed — **the dead
+> ONVIF snapshot URI, now on a third unit.**
+
 Port 80 also exposes an ISAPI-shaped surface — `<ResponseStatus>` in namespace
 `http://www.ginatex.com/ver10/XMLSchema`, i.e. a Hikvision-ISAPI clone. **It is unusable:**
 
