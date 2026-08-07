@@ -105,6 +105,41 @@ confirmed by re-read) → renamed to `camera.icam365_<slug>` (confirmed by re-re
 > before the rename. That is the difference between a hazard someone agreed with and one someone
 > saw.
 
+### 🔴 Refresh rate — do NOT tune this up
+
+**Two cameras died under ~1 Hz snapshot polling.** 3–5 s produced identical results with no
+failures. **A JPEG tile IS a poll**, and a dashboard is the thing most likely to poll continuously
+and unattended. **[M]**
+
+> ⚠️ **The failure signature misleads toward the wrong fix.** A killed camera answers **HTTP 502** —
+> web server alive, imaging backend dead. **It still pings, port 80 still answers, and only the tile
+> stops updating**, so the natural diagnosis is *"dashboard bug"* and the natural fix is to refresh
+> **harder**.
+>
+> 🔴 **A blank tile on a pingable camera means back OFF.**
+
+⚠️ **And the floor is not a fleet constant.** The 47.x unit takes **~6 s** to produce a frame —
+*longer than the floor* — so polling it at 5 s overlaps requests and queues them.
+
+> ✅ **The safe form: the interval must exceed that camera's own response time.** Onboarding derives
+> it: `INTERVAL = max(5, ceil(measured_response × 4))`.
+
+🔑 **Live streams sidestep this entirely.** A persistent `go2rtc` stream pays the startup cost
+**once**, not per fetch — on the 47.x unit that cost is ~5 s of camera-side stall after `PLAY`.
+
+> ## ⚠️ This warning was stranded, and the stranding is worth recording
+>
+> It lived only on the dashboard as a markdown card. When the dashboard was tidied, the card was
+> removed on the stated basis that *"the knowledge isn't lost, it's in the repo."*
+>
+> 🔴 **It was not in the repo.** Measured after the fact: **zero** occurrences in `docs/` or
+> `README.md`, by hazard language or by status code. **The only surviving copies were a git commit
+> message and the card that had just been deleted.**
+>
+> **A stranded *retraction* leaves the next reader with an error. A stranded *hazard warning*
+> leaves them with nothing where a warning should be** — and this one is about a failure that has
+> already cost two cameras. **Verify the destination exists before removing the source.**
+
 ### 🔴 Rename at onboarding only — and never key on the name
 
 Renaming is safe **only on an entity with no references yet.** Renaming an established entity breaks

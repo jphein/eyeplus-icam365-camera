@@ -1079,6 +1079,42 @@ covering a case — so when it fails, it fails **alone and silently**, with a se
 paper that was never going to fire.
 
 ---
+## 🚫 "It's documented elsewhere" is a status — verify the destination before removing the source
+
+Three markdown cards carrying operator warnings were removed from a dashboard on the stated basis
+that *"the knowledge isn't lost, it's in the repo."* **[M] 2026-08-07**
+
+**It was not in the repo.** Measured afterwards: the poll hazard — **a failure that has already
+destroyed two cameras** — had **zero** occurrences in `docs/` or `README.md`. **The only surviving
+copies were a git commit message and the card that had just been deleted.**
+
+> 🔑 **The mechanism was trust, not carelessness.** *"It's documented elsewhere"* **is a claim**, and
+> deleting on the strength of it is **acting on an unverified status** — the same shape as every
+> other entry here, applied to documentation instead of a device.
+
+**Verify the destination exists before removing the source.** One `grep`, and it was skipped.
+
+### 🔴 Two things that make this the most expensive version of the pattern
+
+* **A stranded *retraction* leaves the reader with an error. A stranded *hazard warning* leaves them
+  with nothing where a warning should be** — and nothing is not obviously wrong. The reader will not
+  sense the absence; they will simply not be warned.
+* ⚠️ **The deletion is done by whoever is tidying, and tidying is a low-attention activity.** The
+  removal happens at the moment least likely to be reviewed, and it **looks like housekeeping.**
+
+### ⚠️ And the verification itself has a trap — it took two tries here
+
+The first check grepped for `502` and found hits in `README.md`. **They were part numbers** —
+`XM72050200`, `XM72010300` — not HTTP statuses. **That false positive would have supported
+"it's partly covered", which is the comfortable answer.**
+
+> **Search by the hazard's *language*, not its most distinctive-looking token.** A short numeric
+> string is not a search term; it is a substring. *(Third instance today of a grep matching
+> something structurally different from the thing sought — after
+> [JFFS2 filenames vs contents](#-a-zero-from-grep-on-a-jffs2-image-is-not-an-absence) and
+> [a hazard string matching its own documentation](#-a-grep-for-a-hazard-string-matches-the-documentation-of-the-hazard).)*
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
