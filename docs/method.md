@@ -110,6 +110,41 @@ same standard as addition.
 
 ---
 
+## 🚫 A citation is not a measurement — a doc that references an artefact is not the artefact
+
+**Found 2026-08-07, and it nearly cost the most valuable thing in this project.** [M]
+
+[`driving-the-camera.md §7`](driving-the-camera.md#7-reproducing) reads:
+
+> `icam365_p2p.py` (client, 63 offline tests) · `phase2_probe.py` (gated live probe)
+
+That sentence was believed for a day. **Neither file was in this repo, or in any repo.** Both
+existed only in `~/.claude/projects/-home-jp/scratch/icam365-probe/` — a directory
+`~/.claude/CLAUDE.md` instructs every agent to *"delete stale task dirs at conversation start."*
+The 856-line PPCS client and its 63 tests — **the only executable form of everything in that
+document** — were one housekeeping pass from deletion.
+
+Nothing was wrong with the citation. It named the right files and described them accurately.
+**The error was reading it as evidence they were preserved**, and the confidence came from the
+document being unusually good in every other respect.
+
+> **This is the `200`-means-parsed rule one level up, applied to documentation.** A `200` means
+> the request was *parsed*, not honoured. A path in a doc means the file *existed when the
+> sentence was written*, not that it exists now, and not that it is anywhere durable.
+
+⚠️ **The asymmetry that makes this urgent:** a firmware dump can be re-taken from a live camera.
+A reverse-engineered client **cannot be rewritten from the document that describes it** — the
+document exists *because* the client was hard to derive. So when triaging what to rescue from a
+scratch directory, **code outranks data**, which is the opposite of the instinct (the dumps are
+bigger and look more precious). Both halves of that were live on 2026-08-06: firmware was
+rescued to `~/camera-archive/` and **the code was not checked for.**
+
+**Habit:** when a doc cites an artefact by path, `ls` it, and check it is inside a repo — not
+merely on disk. `find`ing it is not enough; scratch directories are on disk right up until they
+are not.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
@@ -122,6 +157,8 @@ the *effect*:
 | the WiFi scan returned no APs | that the radio was off |
 | the config grep found nothing | the wrong string, or the wrong file |
 | `success: true` from the API | that the request parsed |
+| the doc cited the file by path | that the file existed **when the sentence was written** |
+| the snapshot fetch returned 200 at the right size | that *a* JPEG was served, not that it was **current** |
 
 **Habit:** after any action, verify by observing the thing you actually wanted to change —
 re-fetch and diff the config, resolve the name, watch the file grow, measure the image

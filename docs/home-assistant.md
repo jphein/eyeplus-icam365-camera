@@ -1,8 +1,47 @@
 # Home Assistant integration
 
-Both cameras are in HA via the **ONVIF** integration. What works, what cannot work, and the
-traps — several of which were believed and later refuted, so read the corrections rather than
-older notes.
+What works, what cannot work, and the traps — several of which were believed and later refuted,
+so read the corrections rather than older notes.
+
+> ## ⚠️ CORRECTED 2026-08-07 — this page used to open *"Both cameras are in HA via the ONVIF integration"*
+>
+> **`icam365-01` was destroyed 2026-08-06** (smoke from the SD-card slot; never to be
+> re-energised — see the project memory `carcam-destroyed-archive`). Its two ONVIF config entries
+> were **removed 2026-08-07**. The entity list below describes the *shape* of what the ONVIF
+> integration produces; it is not an inventory of what is live.
+>
+> 🔴 **And the reason those entries had to be hunted rather than noticed is the finding:**
+>
+> ### A dead camera served a frozen cached JPEG — and its tile looked healthier than the working ones
+>
+> After the camera was physically destroyed, `/api/camera_proxy` kept returning **HTTP 200, a
+> correct-looking content length, and byte-identical JPEG data forever.** [M]
+>
+> Every check that normally establishes a working camera tile passed:
+>
+> | check | result | what it actually measured |
+> |---|---|---|
+> | HTTP status | `200` | that something answered |
+> | content length | plausible, ~correct | that a JPEG-shaped body existed |
+> | image renders | ✅ a real scene | that *a* frame was served |
+> | **byte counts differ between fetches** | ❌ **identical every time** | **the only check that caught it** |
+>
+> **This inverts a rule recorded elsewhere in this repo.** `notes/ha-integration-notes.md`
+> verified a live camera with *"byte counts differ on every fetch → genuinely live frames, not a
+> cached placeholder."* That reasoning is sound and it is **the only one of these checks that
+> survives a dead camera.** Everything else agreed with a device that no longer existed.
+>
+> > **A cache makes a dead device indistinguishable from a healthy one on every instantaneous
+> > check.** Liveness is only observable **across time** — two fetches and a diff. A single
+> > successful fetch cannot establish it, no matter what it returns.
+>
+> Worse for triage: the frozen tile was **more** convincing than the working cameras', because a
+> real driveway tile changes and occasionally looks wrong (weather, glare, motion blur) while a
+> frozen one is always the same clean frame. **The healthiest-looking tile on the dashboard was
+> the dead one.**
+>
+> This is the same family as [the `200`-means-parsed rule](../README.md#the-one-thing-to-know),
+> and it is now recorded in [method.md](method.md#-the-pattern-and-the-habit-that-catches-all-of-it).
 
 ## Entities
 
