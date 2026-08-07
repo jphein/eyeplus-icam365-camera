@@ -242,6 +242,23 @@ hours after this repo's earlier reading of the *same unit*. Byte-identical. **[M
 > would collide only by coincidence; a value stable per boot could still have been per-device.
 > **"Per-build constant" needs both, and now has both.**
 
+### ✅ Which platforms are actually affected — 47.x does **not** collide
+
+**On xmedia 47.x, ONVIF `GetNetworkInterfaces` returns a real, well-formed, per-unit MAC**, not a
+formatted pointer — and the serial is `cloudCam-<mac>`, embedding the same value. **[M]**, measured
+on `.224` on 2026-08-06 (`GetNetworkInterfaces` read directly), with the serial half independently
+confirmed by `lucid-camprobe` on 2026-08-07.
+
+| platform | ONVIF `HwAddress` | collides in HA? |
+|---|---|---|
+| **Augentix 57.x** | formatted pointer, **per build** | 🔴 **yes — measured on two units** |
+| **xmedia 47.x** | **a real per-unit MAC** | ✅ **no** — safe to add via the ONVIF integration |
+
+> ⚠️ **So "never use the ONVIF integration for these cameras" is a 57.x rule.** Applied fleet-wide
+> it would push a working integration off a platform that never had the defect. **[I]** for 47.x
+> beyond `.224` — one unit, one build; the *mechanism* (a real MAC, not a pointer) is what makes it
+> likely to generalise, but that is reasoning, not measurement.
+
 ### ✅ The fix, not just the hazard — key on the **real** MAC
 
 **The device does carry a per-unit identifier. ONVIF simply does not report it.** **[M]** That
