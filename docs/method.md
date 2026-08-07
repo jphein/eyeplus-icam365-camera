@@ -525,41 +525,89 @@ capability cost paid by everyone downstream, in exchange for avoiding a risk tha
 their platform. **Widen the *measurement*, not the *prohibition*: say what was tested and where.**
 
 ---
+## ❌ RETRACTED — the `Date:` header is NOT a clock check. It is a liveness check.
 
-## ✅ A free fleet health check: the `Date:` header, and the 8-hour trap in it
+**This section previously offered `curl -sI http://<cam>/` as a free test of whether a camera had
+completed its cloud time-sync.** ⚠️ **Withdrawn 2026-08-07 — it cannot work, and the obvious repair
+is worse than the original.** How it failed is the useful part, so it is kept rather than deleted.
 
-**One unauthenticated `HEAD` — no shell, no ONVIF, no credentials — tells you whether a camera
-completed its cloud exchange.** **[M]**
+### The flaw: one equation, two unknowns
 
-```sh
-curl -sI http://<cam>/          # port 80
+```
+header_delta  =  TZ_offset  +  clock_error
 ```
 
-| `Date:` reads | meaning |
-|---|---|
-| exactly **UTC + 8 h** | ✅ **cloud time-sync completed** |
-| **1970** | ❌ never synced |
-| plausible but drifting by hours | ⚠️ stale restored checkpoint |
+**The header alone can never separate them.** The original `+8.00 h` was **entirely `TZ_offset`,
+with `clock_error ≈ 0`** — and was presented as *proof the sync had worked*. It was merely
+**consistent** with that.
 
-Measured on `.224`: camera `05:45:52`, host `21:45:52 UTC` — **+28800 s, exactly 8.00 h to the
-second.** That is `CST-8`, the vendor default timezone, in a header that claims GMT.
+### 🔴 And it is silently consumer-dependent
 
-> 🔴 **The trap: a naive read says "the clock is 8 hours wrong" and files a fault.** It is the
-> opposite — **the offset being *exactly* 8 h is the evidence that the sync worked.** A broken
-> clock drifts; a wrong *timezone* is exact. **Subtract the 8 h before judging, and treat exactness
-> as the signal rather than the error.**
+The header carries **camera-local** time with **no timezone designator**, so
+`parsedate_to_datetime` yields a **naive** datetime and `.timestamp()` applies **the reader's** zone.
 
-**Why it is worth having as a primitive:** these devices have [no RTC](root-access.md), so a
-correct time can only have come from the network. It is therefore **free evidence of a completed
-cloud exchange, on a channel entirely independent of the device's own logs** — which matters when
-the logs are what you are trying to corroborate.
+* On `.228` from a **PDT** workstation: **`+0 s`** — a PDT reader cancelling a PDT-rendering camera.
+  **It looked like a perfect pass.**
+* **The same code on a UTC HA VM reads 7–8 hours wrong**, and looks exactly like the drift it was
+  written to detect.
 
-⚠️ **What it does *not* say:** that the exchange handed back anything *usable*. On `.224` the sync
-completed **fully** — bootstrap, WebSocket, registration and time — and the DID it received was
-still rejected downstream. **"The cloud exchange worked" and "the camera works" are different
-claims**, and this header only speaks to the first.
+> 🔑 **A machine-readable signal is not safer than an eyeball one if it is unlabelled.** It only
+> moves the timezone assumption **from the reader, where it is visible, into the parser, where
+> nobody looks.**
 
----
+### 🔴 The obvious fix is a trap — the field carrying the authoritative label is the wrong one
+
+Measured on `.224` against a shell epoch verified to 1 s. True UTC `22:13:10`: **[M]**
+
+| field | vs true UTC | |
+|---|---|---|
+| shell `date +%s` | **+1 s** | ✅ ground truth |
+| HTTP `Date:` | +8.00 h | ❌ local, unlabelled |
+| ONVIF `LocalDateTime` | +8.00 h | ⚠️ correct **local** — usable *with* the TZ |
+| 🔴 ONVIF **`UTCDateTime`** | **−8.00 h** | 🔴 **WRONG — offset applied backwards** |
+| ONVIF `TZ` | `CST-8:00:00` | ✅ correct |
+
+`LocalDateTime` reads `06:13:10` (✅ UTC+8); `UTCDateTime` reads `14:13:10` — **UTC minus 8 rather
+than local minus 8. The two are 16 hours apart.**
+
+> ## 🔑 The repo's signature failure in its purest form
+>
+> **`UTCDateTime` is *worse* than the unlabelled header**, because a **timezone-aware parser accepts
+> it without question** and lands 8 hours wrong in the **opposite** direction. **Making the client
+> more correct makes the answer more wrong** — and the two errors point opposite ways, so neither
+> can be sanity-checked against the other.
+
+### ✅ The replacement — still shell-free, and verified
+
+```
+timegm(LocalDateTime) − TZ_offset  =  1786169590 − 28800  =  1786140790
+true UTC                                                   =  1786140791     ✅ 1 s
+```
+
+Both fields come from **one unauthenticated ONVIF call**, keeping the no-shell property while being
+**explicit** about the zone rather than assuming it.
+
+**Ranked:** shell `date +%s` (ground truth) → **`LocalDateTime − TZ`** (shell-free, verified) →
+🔴 **never `UTCDateTime`, and never the raw `Date:` header as a clock.**
+
+✅ **What the header IS for: liveness.** It proves the HTTP server answered. That is real and useful.
+**It is not a clock.**
+
+### ⚠️ Two corrections that ride along
+
+1. **"A broken clock *drifts*; a wrong timezone is *exact*" — downgraded from discriminator to
+   prior.** `UTCDateTime` is exactly `−8.00 h` **and is a genuine error**: an off-by-one-timezone
+   bug is **exact by construction.** **Exactness narrows the candidates; it does not decide between
+   a label and a bug.**
+2. **The OSD-clock comparison is retracted for the same root cause.** OSD shows *displayed* time,
+   offset by a **per-unit `/home/etc/TZ`** — comparing OSD across cameras **compares timezone
+   labels, not sync state.**
+
+### ✅ What survives
+
+**`.224`'s clock genuinely is correct** — measured against true epoch over the shell rather than
+inferred from a header. The substantive claim stands: **gate 1 completed fully; only the P2P
+identity is broken.** Same conclusion, sound instrument.
 
 ## 🚫 First-found is a fact about the search, not about the system
 
