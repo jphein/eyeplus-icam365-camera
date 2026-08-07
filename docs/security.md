@@ -104,9 +104,32 @@ default.)*
 **Verified on both cameras**, which were checked separately rather than one being assumed from
 the other — so this is a **firmware-family flaw, not a single bad unit**.
 
-⚠️ **Both of those cameras were 57.x.** *"Firmware-family flaw"* is precise and correct — and it is
-**not** a fleet claim. **[?] Unmeasured on 47.x**, which answers ONVIF unauthenticated but has not
-been asked for `GetUsers`. **Do not assume it leaks; do not assume it doesn't.**
+> ### ✅ CLOSED 2026-08-07 — 47.x leaks too. `[?]` → `[M]`.
+>
+> Measured on `.224` (`lucid-camprobe`): unauthenticated `GetUsers` → **HTTP 200**, one user
+> element, `admin` / `Administrator`, **`<tt:Password>` present with a non-empty value.**
+>
+> ✅ **This is the [component rule](../README.md#the-fleet--four-cameras-three-platforms-three-firmware-builds) making a
+> prediction rather than describing one.** ONVIF/port-80 is the component measured *shared* across
+> platforms, so it was the one place a 57.x result had any claim to transfer. **It transferred.**
+>
+> ## 🔴 But the credential's SHAPE does not transfer — and the page said it did
+>
+> This page calls the password *"a short numeric vendor default."* **That is a 57.x observation**
+> (6 digits). **On 47.x it is 10 characters, alphanumeric.** **[M]**
+>
+> **The leak crosses. What leaks does not.** Anyone carrying *"short numeric"* to a 47.x unit —
+> building a validator, a mask, a brute-force estimate — inherits a wrong premise from a sentence
+> that never named its scope.
+>
+> ### 🔑 So the component rule needs a clause
+>
+> **A shared component licenses transferring the BEHAVIOUR, not the VALUES it returns.**
+> `GetUsers` leaks on both platforms; *what* it leaks differs per unit.
+
+⚠️ **Scope of the original claim:** both of the cameras behind *"verified on both cameras"* were
+57.x. *"Firmware-family flaw"* was precise and correct for what had been measured — and it was not,
+at the time, a fleet claim. **It is now, for the behaviour only.**
 
 > ⚠️ **Changing the password does not help.** The same unauthenticated call returns whatever the
 > current password is. There is no configuration that closes this.

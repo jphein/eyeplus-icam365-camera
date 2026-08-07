@@ -481,6 +481,18 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 > **if and only if** it belongs to a component measured shared — **and it must name that
 > component.** *"It's the same family"* licenses nothing.
 >
+> ### 🔴 And one clause, learned by the rule's first predictive use
+>
+> **A shared component licenses transferring the BEHAVIOUR, not the VALUES it returns.**
+>
+> The rule correctly predicted that unauthenticated `GetUsers` would leak on 47.x — ONVIF is the
+> shared component, and it transferred. **The credential's *shape* did not:** `security.md`
+> described *"a short numeric vendor default"* (6 digits, 57.x) and 47.x returns **10 characters,
+> alphanumeric.** **[M]**
+>
+> **Same component, same behaviour, different value.** A rule that licensed the value too would
+> have exported a wrong premise into any validator, mask or brute-force estimate built on it.
+>
 > | belongs to | may cross? |
 > |---|---|
 > | ONVIF / port 80 / `Ginatex-HTTPServer` | ✅ yes — measured shared |

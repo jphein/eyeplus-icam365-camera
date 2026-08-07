@@ -605,6 +605,32 @@ uncovered, **it is enumerating instances and needs raising a level.**
 
 ---
 
+## ✅ Do not filter the secret — never hold it
+
+**A redaction allowlist failed because both secrets matched the "obviously safe" patterns it
+allowed.** **[M]** The filter was correct code doing exactly what it was written to do; the design
+was wrong.
+
+> **Any redaction that inspects a secret has already loaded it**, and from that point every
+> downstream path — a log line, an exception, a debugger, a scratch file, an error message quoting
+> the input — can leak it. **The filter is the last line of defence and it is placed after the
+> danger has begun.**
+
+✅ **The construction that works: never bind the value to a printable variable.** Compute only the
+properties you need and discard the rest at the earliest possible point.
+
+The `GetUsers` measurement on `.224` was taken this way — **presence, length and charset class
+only.** The finding recorded is *"`<tt:Password>` present, non-empty, 10 characters,
+alphanumeric"*, and **the value never existed in a form anything could print.** That is a complete
+security finding with nothing to redact, because there was nothing to hold.
+
+⚠️ **The failure mode of the allowlist approach is specific and worth naming:** it fails *silently
+and confidently*, because a secret that matches a safe-looking pattern is exactly the case the
+filter was built to pass. **You cannot pattern-match your way to "this is not a secret"** — the
+property is about provenance, not shape.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
