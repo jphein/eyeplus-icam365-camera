@@ -8,6 +8,23 @@ The through-line of this project is stated in the [README](../README.md): **a `2
 instruments, because every failure below was a check that **reported success while measuring
 something other than what it appeared to measure.**
 
+> ## 🔴 The one to read first, because it is the only one that leaves no trace
+>
+> **A stranded *retraction* leaves the reader with an error. A stranded *hazard warning* leaves them
+> with nothing where a warning should be — and nothing is not obviously wrong.** They do not sense
+> the absence; **they simply are not warned.**
+>
+> ⚠️ **And removal is the only edit whose damage is invisible in the result.** It happens while
+> *tidying* — the moment we are least alert, under a label that signals "safe". Every other mistake
+> in this file left a wrong thing behind that somebody could find. **This one leaves nothing.**
+>
+> **"It's documented elsewhere" is a claim. Verify the destination before removing the source.**
+> → [the full entry](#-its-documented-elsewhere-is-a-status--verify-the-destination-before-removing-the-source)
+
+**And when a claim rests on a condition rather than an instrument, the register is
+[premises.md](premises.md)** — this page is about checks that lie; that one is about premises that
+expire.
+
 ---
 
 ## 🚫 `echo > /dev/tcp/host/port` is a port **write**, not a port scan

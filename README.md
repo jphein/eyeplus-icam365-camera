@@ -1249,6 +1249,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 | [docs/ptz.md](docs/ptz.md) | PTZ — and why testing it permanently changes the aim |
 | [docs/provisioning.md](docs/provisioning.md) | Local pairing with no cloud account, and the persistence blocker |
 | [docs/ai-and-events.md](docs/ai-and-events.md) | Why there are no motion sensors, and the vendor feature map |
+| [docs/premises.md](docs/premises.md) | 🔑 **The conditions this repo's claims rest on** — re-read it when a unit, platform or network shape changes |
 | [docs/home-assistant.md](docs/home-assistant.md) | HA integration, entities, live view, and the traps |
 | [notes/](notes/) | Session logs, kept as history — **prefer `docs/` for current facts** |
 
