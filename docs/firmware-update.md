@@ -136,6 +136,39 @@ Three options, in increasing risk:
 > nothing newer, **no window will produce anything** — and that silence must not be read
 > as "the mechanism doesn't work."
 
+## 4a. What the vendor actually offers right now — **nothing**, measured
+
+**2026-08-07.** Both firmware families were asked directly, from a workstation, by
+connecting to the vendor's socket.io endpoint in the device role with each device's
+**true** `uuid` and **true** `current_version`. **[M]**
+
+| firmware_id | current_version | `version_update` pushed? |
+|---|---|---|
+| `aj_ipc_hc2_001` (Augentix 57.x) | `57000200` | **no** |
+| `aj_ipc_pip_002` (xmedia 47.x) | `47000200` | **no** |
+
+**Both are already on the newest image the vendor serves.** That is why no firmware
+was downloaded: not because the request failed, but because there was nothing to get.
+
+> 🔑 **This is an armed negative, not a silent one.** Each session received four other
+> pushes on the same channel — `timezone`, `bind`, `service`, `oss_token_update`. The
+> push path demonstrably worked, so a `version_update` would have been seen. Compare
+> the [armed-instrument rule](method.md#-an-instrument-that-is-switched-off-looks-exactly-like-a-negative-result):
+> without those four events this result would have been worthless.
+
+**Deliberate choice worth keeping:** the query sent each device's *real* version rather
+than a falsified older one. A spoofed low version would very likely have produced a
+firmware URL immediately — **and written a wrong version state for a camera we own**,
+which that camera would later inherit. The honest query answers the same question and
+leaves nothing behind. **If a spoofed query is ever run, do it with a `uuid` that
+belongs to no physical device.**
+
+**No camera was involved in any of this** — no WAN window, no firewall change, no
+device traffic. The only host that talked to the vendor was the workstation.
+
+**Re-run it when either version changes**, or when a unit reports a `firmware_id` not
+in the table above.
+
 ## 5. Hazards
 
 * 🔴 **`firmware.bin` at an SD card root flashes on next boot.** No prompt. This is the
