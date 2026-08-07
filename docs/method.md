@@ -758,6 +758,45 @@ The only occurrence is a safety comment: *"Never writes anything named `firmware
 a reviewer skimming filenames-with-hits would have flagged exactly the wrong file.
 
 ---
+## 🚫 A partially-started system reports a complete one — and it fools the author's own check
+
+Polling Home Assistant back after a restart: **[M] 2026-08-07**
+
+```
+t+ 60s   entities=  276   cameras= 1
+t+ 80s   entities=  324   cameras= 1
+t+140s   entities= 3260   cameras=14      <- settled
+```
+
+**A single sample at t+60 reports 276 entities and one camera — with no error, no partial flag, and
+nothing that looks unfinished.** It is a complete-looking answer to a question asked too early, and
+it was nearly filed as *"every camera has vanished."*
+
+### 🔑 The part that makes it dangerous: it fools **both** directions at once
+
+The YAML camera loads **first**. So a naive *"is my camera present?"* check answers **`True` at
+t+60 while thirteen others are missing.**
+
+> **The check you would write to confirm your own fix passes — while the system is broken in a way
+> your check cannot see.** A "did it break?" reading gets a false alarm; a "did my thing work?"
+> reading gets a false pass. **Same sample, opposite errors, and the reassuring one is the one you
+> are more likely to be asking for.**
+
+### ✅ The guard: assert the **magnitude** before trusting the **content**
+
+`total entities > 3000` — **not** *"is my entity there"*. A count you already have, checked before
+any conclusion is drawn from what the list contains.
+
+⚠️ **Wait for a settle, and define it as two consecutive equal samples**, not as a fixed delay —
+a timeout tuned on one machine is a startup race on another.
+
+> **Same family as [a diff showing 158 deletions where 40 were
+> expected](#-a-cross-repo-citation-rots-in-two-directions):** in both cases **the plausible-looking
+> result is the dangerous one, and the sanity check is a number that was already sitting there.**
+> **Scale is the cheapest instrument in this repo and the most consistently skipped**, because it
+> answers a question nobody asked.
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 
