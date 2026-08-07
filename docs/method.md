@@ -1114,6 +1114,53 @@ The first check grepped for `502` and found hits in `README.md`. **They were par
 > [JFFS2 filenames vs contents](#-a-zero-from-grep-on-a-jffs2-image-is-not-an-absence) and
 > [a hazard string matching its own documentation](#-a-grep-for-a-hazard-string-matches-the-documentation-of-the-hazard).)*
 
+#### 🔑 And the asymmetry is what makes short numerics dangerous rather than merely imprecise
+
+The agent who *reported* the gap had checked with `grep -c "502\|poll"` and got **0** — the right
+answer. **Had that page contained a single part number, the check would have returned non-zero and
+they would have concluded "covered", leaving the hazard stranded while believing it verified.**
+**One coincidence away from the comfortable answer, in the direction nobody would ever have
+noticed.**
+
+| error | effect |
+|---|---|
+| **False negative** ("not found" when present) | you look again — **self-correcting** |
+| 🔴 **False positive** ("found" when absent) | **the investigation ends** |
+
+**Short numeric substrings fail in the second direction**, which is why they are worse than a vague
+search rather than merely sloppier. **The failure mode that stops you looking is the expensive
+one.**
+
+⚠️ **Note also *why* the weaker search was chosen:** it searched by **status code**, which is how
+the *author* thought about the warning. The search that worked used the hazard's **language**,
+which is how a *reader* would look for it. **Search the way the finder will, not the way the
+recorder did.**
+
+---
+
+## ✅ A checker that only ever reports "missing" is as broken as one that only reports "fine"
+
+Two audits on the same afternoon each ran a check that **could only return one answer**, and both
+authors noticed only afterwards. **[M] 2026-08-07** It is the
+[absent-control problem](#-a-safety-test-whose-failure-mode-is-the-accident-it-prevents-is-not-a-test)
+pointed at verification itself: *"everything was missing"* and *"my instrument finds nothing"* are
+the same observation.
+
+> **A verification pass earns belief when it fires in *both* directions in the *same* pass.**
+
+**Worked example, from restoring the stranded warning:** the same check found the poll hazard
+**absent** (restored it) and the codec-lie warning **already present** (did not duplicate it).
+**Two questions, one instrument, opposite answers** — which is what makes the "absent" result
+evidence rather than a habit of finding fault.
+
+⚠️ **The practical failure this prevents is duplication, not just false alarm.** A checker biased
+toward *"missing"* re-adds things that were already there, and the second copy then drifts from the
+first — **manufacturing precisely the divided-truth problem it was deployed to fix.**
+
+---
+
+
+
 ---
 
 ## ✅ The pattern, and the habit that catches all of it
