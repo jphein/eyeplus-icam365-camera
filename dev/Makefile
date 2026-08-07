@@ -1,8 +1,11 @@
 # Cross-build for the iCam365 / EYEPLUS cameras.
 #
-# 🔑 ONE TOOLCHAIN SERVES BOTH PLATFORMS. Measured 2026-08-07: the 57.x Augentix
-# and 47.x xmedia families differ in kernel (3.18.31 vs 4.9.37), partition count,
-# /mnt semantics, snapshot support and binary names — and have the IDENTICAL ABI:
+# 🔴 TWO TOOLCHAINS. The platforms share an ABI and NOT a libc:
+#     57.x Augentix -> uClibc-ng 1.0.38
+#     47.x xmedia   -> musl   (ships /lib/ld-uClibc.so.0 as a SYMLINK to musl,
+#                              so every static check agrees while the binary
+#                              dies at relocation: __uClibc_main not found)
+# Set TOOLCHAIN per target. Shared attributes:
 #
 #     ARMv7VE · EABI5 · VFPv4 · hard-float (VFP registers) · uClibc-ng 1.0.38
 #     interpreter /lib/ld-uClibc.so.0
@@ -50,9 +53,14 @@ static: clean all
 # a device with no strace and no od.
 check:
 	@echo "  ABI check: $(BIN)"
-	@file $(BIN) | grep -q 'interpreter /lib/ld-uClibc.so.0' \
-	  && echo "    ✅ interpreter /lib/ld-uClibc.so.0" \
-	  || { echo "    🔴 WRONG INTERPRETER — will not run on the camera"; exit 1; }
+	@if file $(BIN) | grep -q 'statically linked'; then \
+	  echo "    ✅ static — no interpreter needed (libc-agnostic, runs on BOTH platforms)"; \
+	elif file $(BIN) | grep -q 'interpreter /lib/ld-uClibc.so.0'; then \
+	  echo "    ✅ interpreter /lib/ld-uClibc.so.0"; \
+	  echo "    ⚠️  path matches on BOTH platforms but 47.x is musl — this proves nothing"; \
+	else \
+	  echo "    🔴 WRONG INTERPRETER — will not run on the camera"; exit 1; \
+	fi
 	@readelf -A $(BIN) | grep -q 'Tag_CPU_arch: v7' \
 	  && echo "    ✅ ARMv7" || { echo "    🔴 wrong CPU arch"; exit 1; }
 	@readelf -A $(BIN) | grep -q 'Tag_ABI_VFP_args: VFP registers' \
@@ -63,11 +71,26 @@ check:
 # ⚠️ The card is VFAT, which carries NO EXECUTE BIT. A binary run straight from
 # /mnt fails with "Permission denied", which reads as a broken build. It must be
 # copied to /tmp (or /home) and chmod +x there — see dev/README.md.
+# 🔴 VERIFY A DEVICE, NOT A PATH. A mountpoint directory outlives the device
+# that was mounted on it, so `test -d` passes after the card is pulled and the
+# copy lands silently in an ordinary directory. That happened: builds were
+# "staged" to a card that was physically in a camera at the time, and the
+# camera went on running the previous binary. Same shape as trusting an ELF
+# interpreter path or an ONVIF unique_id — a name standing in for an identity.
 card:
-	@test -d "$(CARD)" || { echo "set CARD=/media/jp/ICAMDBG"; exit 22; }
+	@test -n "$(CARD)" || { echo "  set CARD=/media/jp/ICAMDBG"; exit 22; }
+	@findmnt -rn -o SOURCE "$(CARD)" >/dev/null 2>&1 \
+	  || { echo "  🔴 $(CARD) is not a MOUNTED filesystem — is the card in?"; exit 22; }
+	@test -n "$(wildcard build/*)" || { echo "  🔴 nothing built — run make first"; exit 22; }
 	@mkdir -p "$(CARD)/bin"
-	@cp -v build/* "$(CARD)/bin/" 2>/dev/null || echo "  (nothing built yet)"
+	@cp -v build/* "$(CARD)/bin/"
 	@sync
+	@echo "  --- verifying bytes actually landed (cp reporting success is not proof):"
+	@for f in build/*; do \
+	  b=$$(basename $$f); \
+	  if cmp -s "$$f" "$(CARD)/bin/$$b"; then echo "    ✅ $$b identical on card"; \
+	  else echo "    🔴 $$b DIFFERS or missing on card"; exit 1; fi; \
+	done
 	@echo "  staged. On the camera: cp /mnt/bin/<x> /tmp/ && chmod +x /tmp/<x> && /tmp/<x>"
 
 clean:

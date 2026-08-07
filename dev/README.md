@@ -4,16 +4,41 @@
 confirmed** — the transfer route is the SD card and the card has not yet been back in a camera
 since staging. **[M]** on everything below except the final execution step, which is **[?]**.
 
-## The one thing to know
+## 🔴 The one thing to know — and the first version of this page got it WRONG
 
-**One toolchain serves both platforms.** The 57.x Augentix and 47.x xmedia families differ in
-kernel version, partition count, `/mnt` semantics, snapshot support, DID prefix and binary
-names — and are **byte-compatible at the ABI**:
+**The two platforms share an ABI and do NOT share a libc. You need two toolchains.**
 
 ```
-ARMv7VE · EABI5 · VFPv4 · hard-float (VFP registers) · uClibc-ng 1.0.38
-interpreter /lib/ld-uClibc.so.0
+57.x Augentix : uClibc-ng 1.0.38   interpreter /lib/ld-uClibc.so.0   (genuine)
+47.x xmedia   : musl               interpreter /lib/ld-uClibc.so.0   (a SYMLINK to musl)
 ```
+
+Both are **ARMv7VE · EABI5 · VFPv4 · hard-float**, so a binary built for either will load and
+begin relocating on the other. It then dies:
+
+```
+Error relocating /tmp/probe: __uClibc_main: symbol not found
+```
+
+### 🔑 Why this was missed, and why it could only be caught by running it
+
+On 47.x the vendor ships **`/lib/ld-uClibc.so.0` as a symlink to musl's `libc.so`**:
+
+```
+/lib/ld-musl-arm.so.1 -> libc.so        "musl libc (arm)"
+/lib/ld-uClibc.so.0   -> libc.so        <- compatibility symlink
+```
+
+So `file` reports the *same interpreter path* on both platforms, and `readelf -A` reports the
+same CPU/FP attributes. **Every static check agrees. The path matched; the implementation did
+not.**
+
+> ⚠️ **An interpreter path is a NAME, not an identity** — the same error as trusting ONVIF's
+> `unique_id`, one layer down. **The only check that distinguishes them is executing a binary on
+> the device**, which is why the `check` target below verifies what it *can* and this page tells
+> you not to trust it alone.
+
+⚠️ A glibc toolchain works on neither.
 
 ## Toolchain
 
