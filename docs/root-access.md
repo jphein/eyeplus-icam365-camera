@@ -26,6 +26,30 @@ Power the camera on. The firmware runs it **as `uid=0(root)`** during boot.
 > command, and it is the one thing here that can brick a unit rather than merely inconvenience it.
 > **`find` the card and confirm no `firmware.bin`, `*.bin`, `OTA*`, `rootfs_y*` or `home_y*` before
 > it goes near a camera.** If the card has ever held camera firmware, reformat rather than delete.
+>
+> ### 🔴 On 47.x the card check is NOT sufficient — there are four trigger paths, and two are on the device
+>
+> **[M]**, read from `.224`'s `/home/start.sh` on 2026-08-06. Each calls
+> `/home/unpack "$BOARD_ID" <path> /tmp`:
+>
+> | line | path | on the card? |
+> |---|---|---|
+> | 109 | **`/home/firmware.bin`** | ❌ **no — on flash** |
+> | 130 | `/mnt/firmware.bin` | ⚠️ `/mnt` is **tmpfs** on 47.x, not the card |
+> | 356 | 🔴 **`/tmp/firmware.bin`** | ❌ **no — and `/tmp` is where anyone would casually scratch** |
+> | 359 | `/mnt/mmc01/0/firmware.bin` | ✅ yes |
+>
+> ⚠️ **The guard above inspects the card. Three of these four are not on the card**, so on 47.x
+> **a reader who performs the card check exactly as written would believe they are covered and
+> would not be.** That is worse than no guard, because a passed check ends the search.
+>
+> ✅ **The rule that covers both platforms: never create a file named `firmware.bin` anywhere on
+> these devices or on media that mounts into them** — not in `/tmp`, not as a scratch name, not
+> "just to test the path". **Guard the filename, not the location.**
+>
+> **[?] Unmeasured on 57.x:** whether it also has device-side trigger paths beyond the card root.
+> **The 47.x count came from reading `start.sh`; nobody has read 57.x's equivalent for this.**
+> **Do not assume 57.x is limited to the card just because that is where it was first found.**
 
 > ⚠️ **A card smaller than 2 GB silently does nothing** on at least one hook in this family — a
 > perfect false negative.
