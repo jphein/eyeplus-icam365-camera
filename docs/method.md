@@ -110,6 +110,76 @@ same standard as addition.
 
 ---
 
+## 🚫 One concept, four grammars — `== "Yes"` silently deletes a real capability
+
+`GET_FEATURE` (32804) encodes support **four different ways in one JSON object**, measured in
+the captured payload: [M]
+
+| value | means | note |
+|---|---|---|
+| `"Yes"` | supported | `DayNight`, `AlertSound`, `RotateVideo`, `AutoTracking` |
+| `"No"` | not supported | `DoubleLight`, `AlarmLight`, `Cap-Zoom` |
+| **`""`** | **not supported** | `Speaker` — **a third spelling of a negative** |
+| **`"Muteable"`** | **supported** | `Microphone` — **affirmative, and not the word "Yes"** |
+| **`"Yes,PresetPos,Reset"`** | supported **+ sub-capabilities** | `SupportPTZ` |
+| `"Sensitivity,Zone"` | supported, **affirmative by content alone** | `MD-Capabilities` |
+
+**So the obvious gate — `if features[k] == "Yes"` — reads `Microphone` as absent and silently
+deletes a capability the camera is actively declaring.** It also throws away `PresetPos` and
+`Reset` without noticing they were offered.
+
+> **Parse the artefact, do not match the noun.** Same rule as
+> [the `userid` grep](#-a-grep-for-a-name-can-land-in-a-different-subsystem-entirely), one
+> layer in: a *value* is not a token either.
+
+⚠️ **And `SupportPTZ` is the reminder that declared ≠ reachable** — it declares `PresetPos`
+and `Reset` while `SetPreset`, `GotoPreset`, `SetHomePosition` and `GotoHomePosition` are all
+present in the ONVIF dispatcher and **explicitly decline**. [M] Use the sub-capability list as
+*inventory*, never as a prediction that an operation will work.
+
+---
+
+## 🔮 REGISTERED PREDICTION 2026-08-07 — is `GET_FEATURE` state-dependent, not a hardware map?
+
+**Recorded before the measurement, deliberately.** This repo has an
+[explicit precedent](driving-the-camera.md#43-illuminators--32788-set_doublelight--m) for
+staking a prediction in advance and it being **refuted by the evidence** — and notes that a
+prediction overturned by measurement is worth more to a reader than one that merely survived.
+
+**The open contradiction:** the one captured capability map reports `"DoubleLight":"No"` while
+`32788` is [M] measured driving a visible white illuminator. That was attributed to a
+unit-of-origin ambiguity (which unit the map describes is unrecoverable from the record).
+
+**A second candidate explanation now exists, and it does not require the attribution to be
+wrong at all:** the captured sample came from an **unbound** camera. Four units have since
+been **cloud-bound**. If the vendor's binding flow provisions capability flags — plausible,
+since it demonstrably pushes timezone over the WebSocket — then **`GET_FEATURE` is reporting
+*state*, not *hardware*.**
+
+**Prediction, so it can be scored:**
+
+1. **[I]** Re-reading `32804` on a now-bound unit will return a map that **differs** from the
+   unbound sample in at least one `feature` field.
+2. **[I]** If any field moves, `DoubleLight` is the most likely, because it is the field where
+   the map already contradicts a measurement.
+3. **[I]** `setting` will differ too — but that is **weak evidence**, since `setting` carries
+   live values (`doubleLightStatus`, `DeviceStatus`) that change for ordinary reasons. **Only a
+   change in `feature` supports the hypothesis.** Stated now so a `setting` diff cannot later
+   be presented as a confirmation.
+
+**If confirmed, the consequence is architectural, not cosmetic:** any consumer that reads the
+map **once** and gates on it forever is snapshotting a mutable value. A capability that appears
+after binding would never materialise.
+
+**If refuted** — the maps match — then the map is a genuine per-unit hardware descriptor, the
+unit-of-origin ambiguity stands as the only explanation, and the three-state gate remains
+necessary for exactly the reason it was built.
+
+> ⚠️ **Either outcome is useful, which is why it is worth writing down before looking.** The
+> failure mode being guarded against is reading a diff and *then* deciding what it proves.
+
+---
+
 ## 🚫 A citation is not a measurement — a doc that references an artefact is not the artefact
 
 **Found 2026-08-07, and it nearly cost the most valuable thing in this project.** [M]
