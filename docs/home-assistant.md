@@ -217,6 +217,44 @@ The claim rested on a **two-unit sample whose firmware also differed** (`57.0.8.
 | `icam365-wall` | `…:df:ac:2e` | `57.0.2.0` | **identical** |
 | `icam365-01` | `…:df:d6:3f` | `57.0.8.0` | `3a80ec:…:3a80f1` |
 
+> ### ⚠️ Read the third row carefully — it invites an inference the evidence does not support
+>
+> `icam365-01` on `57.0.8.0` reports a *different* id, and the tempting conclusion is **"different
+> firmware ⇒ different id, so a mixed-firmware fleet is safe."** **That is one unit and one build.
+> It is `[I]`, not `[M]`.**
+>
+> **The safe statement for a fleet: same build ⇒ collides (measured). Different build ⇒ unknown.**
+> 🔴 **Nobody should rely on a firmware difference to keep two cameras apart.**
+>
+> *(Per-row review again: rows 1 and 2 carry the measurement; row 3 carries a temptation.)*
+
+### ✅ Confirmed independently, and both halves are now measured
+
+`nebula-shellhunt` measured `.223` at **uptime 1814 s — i.e. after a power cycle** — roughly four
+hours after this repo's earlier reading of the *same unit*. Byte-identical. **[M]**
+
+| property | status |
+|---|---|
+| **identical across two distinct devices** (same build) | ✅ **[M]** |
+| **unchanged across a reboot** on one device | ✅ **[M]** |
+
+> 🔑 **Neither half settles it alone, and that is worth stating.** A value that varied per boot
+> would collide only by coincidence; a value stable per boot could still have been per-device.
+> **"Per-build constant" needs both, and now has both.**
+
+### ✅ The fix, not just the hazard — key on the **real** MAC
+
+**The device does carry a per-unit identifier. ONVIF simply does not report it.** **[M]** That
+reframes this from *"these cameras have no usable identity"* to **"a reporting defect with an
+available workaround"** — a much better sentence for anyone deciding whether to deploy a fleet.
+
+The real `wlan0` MAC is distinct per unit, stable, and readable three ways:
+
+* the **DHCP reservation** on the gateway, or `fleet.yaml` — already the identity-of-record;
+* the **AP association list**;
+* **on the device itself: `/sys/class/net/wlan0/address`** — which reports it correctly even though
+  ONVIF does not. **The camera knows who it is; only the ONVIF layer is lying.**
+
 **Two physically distinct cameras on the same firmware return byte-identical ids.** It is
 deterministic *per build*, not per device — consistent with
 [the value being a formatted pointer rather than a MAC](../README.md#-retracted-2026-08-06-identify-these-cameras-by-unique_id).
