@@ -356,6 +356,60 @@ are not.
 
 ---
 
+## 🚫 A cross-repo citation rots in two directions
+
+A doc said *"this is now handled explicitly in `<other-repo>` `DESIGN.md §5c`"*. By the time it was
+audited, **§5c had been corrected and this sentence had not** — so the citing page went on
+advertising behaviour the cited page no longer described. **[M], found 2026-08-07.**
+
+The usual worry is a citation going stale because the *target* changed. This is the other
+direction, and it is worse: **the target was fixed first.** The reader who follows the link is fine.
+The reader who trusts the summary — which is most readers, because the summary is why the link
+exists — is misled by the pointer while the destination is correct.
+
+> **When you correct a claim, re-read what you say about everything it cites.** The correction does
+> not travel along your outbound links, and nothing in either repo will ever tell you.
+
+**How it was caught:** by opening the cited file before committing a claim about it. The claim was
+about to be *"§5c is downstream of a refuted premise and needs re-checking"* — which was false; it
+had been fixed there a day earlier. **A false statement was about to be published inside the very
+edit whose purpose was to stop false statements persisting.**
+
+---
+
+## 🚫 Your own infrastructure is the variable you will forget to vary
+
+`PPCS_Listen()` returned `SID=-4` on every attempt, **0.3 ms after the listen thread started, on
+attempt zero, identically forever.** That timing is the signature of a **rejected argument**, not a
+network fault — nothing reaches a peer in 0.3 ms. **[M]**
+
+The cause was **our own local cloud**, minting `p2p_id` as `LOCAL-<digits>-<chars>,<chars>` in
+imitation of the vendor's shape. **The PPCS library validates the prefix.** Real prefixes on this
+fleet are vendor-assigned and vary per device, so **no synthetic value could ever have worked.**
+
+🔴 **And it was destructive:** the camera writes the issued DID into `/home/tange.dat` **over the
+real one**. A unit that answered LanSearch 3/3 in the morning was silent by the afternoon, carrying
+ours. **Minting an identity destroyed a working one.**
+
+The reason it took so long is the transferable part:
+
+> **The obvious suspect was not among the things being varied — because it was ours.** Boots,
+> firmware, binding state and reachability were all cycled. The replacement cloud sat outside the
+> experiment as *infrastructure*, not as a *subject*, and infrastructure is the category of thing
+> you stop seeing.
+
+**Two corollaries:**
+
+* **A component you built is evidence, not background.** If you own part of the system under test,
+  put it in the variable list explicitly — it will not occur to you otherwise.
+* ⚠️ **The wrong interpretation invented a mechanism more elaborate than the evidence required.**
+  From "socket bound but silent" came *"binding and serving must be separately gated"* — a second
+  gate, hypothesised to explain a single cause seen at two points. **Prefer the explanation that
+  adds no machinery**; and when a finding requires a new mechanism to exist, treat that as a cost
+  to be justified rather than a discovery.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
