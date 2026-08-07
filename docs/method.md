@@ -410,6 +410,84 @@ The reason it took so long is the transferable part:
 
 ---
 
+## 🚫 A before/after control needs the "before" to be a *series*, not a sample
+
+Load average on `.223` read **7.04**, with 185 `PPCS_Listen` retries and 181 refused master dials
+at ~2 s intervals. The inference — retry loops burning CPU — was mechanically plausible, and the
+proposed confirmation was *"fix the DID, then re-read `loadavg`"*, offered as an **independent
+second signal**.
+
+Then the baseline was actually taken, with **nothing changed**: **[M]**
+
+| t (s) | `load1` | runnable/total | `PPCS_Listen` | snapshot ms |
+|---|---|---|---|---|
+| 0 | **6.98** | **1/99** | 606 | 97 |
+| 60 | 6.74 | 1/99 | 639 | 59 |
+| 120 | **5.41** | 1/98 | 672 | **45** |
+
+**Load was falling on its own at ~1.5 per two minutes, while the retry rate was exactly constant**
+— 17/16/17/16 per 30 s, 0.55/s, perfectly linear.
+
+> 🔴 **Anyone who fixed the DID and then re-read `loadavg` would have seen a lower number and
+> credited the fix — for a decline that was happening anyway.**
+>
+> **And it would have been the most durable kind of false positive: it would have "confirmed" a fix
+> that had genuinely worked, for the wrong reason.** A wrong confirmation of a wrong fix gets found
+> when the problem persists. **A wrong confirmation of a *right* fix is never revisited by anyone.**
+
+**The rule:** before proposing a metric as before/after confirmation, **sample it several times with
+nothing changed.** A single "before" against a drifting metric confirms nothing, however plausible
+the mechanism.
+
+**The corollary that actually caught it: run the control you recommend to others.** This surfaced
+only because the person proposing the check went and took the baseline themselves.
+
+**✅ The replacement is strictly better:** use the **`PPCS_Listen` retry rate** — flat at 0.55/s,
+already characterised, structurally incapable of drifting on its own, and **it drops to zero the
+instant the DID is accepted.** *A rate pinned to the mechanism beats an aggregate that merely
+correlates with it.*
+
+**Two more things from the same measurement, both reusable:**
+
+* **`1/99` runnable at every sample independently refutes the CPU reading.** Linux load average
+  counts **uninterruptible sleep**, so 6–7 with one runnable task is not saturation. **Read
+  `runnable/total`, never the load figure alone.**
+* **Snapshot latency improved in step, 97 → 45 ms.** An *independent* instrument moving the same
+  way is what makes a refutation trustworthy rather than an artefact — **it validated the
+  measurement while refuting the interpretation.** Those two are separable, and separating them is
+  what lets you keep the data after discarding the conclusion.
+
+---
+
+## 🚫 Causal claims hide in subordinate clauses, where review does not look
+
+Two errors in one afternoon, both the same **grammatical** shape:
+
+1. *"the PPCS layer, **having failed to listen**, falls back to dialling its master"* — the sequence
+   is correct — followed by the conclusion that the unreachable master **caused** the listen
+   failure. **Right sequence, wrong causality, same paragraph.** Refuted by a **0.2 ms** gap between
+   `listen thread started.` and `SID=-4` — a figure the author had **transcribed personally** and
+   never interrogated.
+2. *"burning CPU on a device **whose mainstream already drops frames**"* — a causal link smuggled
+   between two separately-measured facts.
+
+> **Why review misses these: you check the sentence's claim, and the claim is not in the part you
+> are checking.** A grammatically subordinate causal connective — *"having failed to X"*, *"which
+> needs Y"*, *"whose Z"* — **inherits the credibility of the measured main clause it hangs from.**
+>
+> It is the same mechanism as [a false table row inheriting credibility from true
+> neighbours](#-a-cross-repo-citation-rots-in-two-directions), **one level down in the grammar.**
+
+**The check:** when tagging a sentence `[M]`, ask **which clause is measured.** If it contains a
+measured fact *and* a causal connective, they need **separate labels** — the connective is usually
+`[I]` and almost always unmarked.
+
+⚠️ **And: a timestamp delta is evidence about mechanism, not decoration.** 0.2 ms was written down
+and never asked about. **Nothing reaches a peer in 0.2 ms** — that number was the refutation,
+sitting in plain sight in the author's own transcript.
+
+---
+
 ## ✅ The pattern, and the habit that catches all of it
 
 Every failure above passed a check. In each case the check tested the *invocation* rather than
