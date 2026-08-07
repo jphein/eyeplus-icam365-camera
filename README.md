@@ -182,7 +182,22 @@ cause looks like an improvement.
 | ✅ **Root shell** | 🔑 **[SD card, one boot, no soldering](docs/root-access.md)** — the firmware execs `/mnt/debug_cmd.sh` as **uid=0** at boot. Linux 3.18.31, ARMv7 Cortex-A7, BusyBox 1.33 |
 | ❌ Authentication | On anything. See [security.md](docs/security.md) |
 
-## The two cameras
+## ⚠️ The two cameras — **SUPERSEDED. This describes a fleet of two; there are now five.**
+
+> **→ [The fleet — four cameras, three platforms, three firmware builds](#the-fleet--four-cameras-three-platforms-three-firmware-builds) is the current table.** This section is
+> kept for the per-unit detail it carries and for the retractions embedded in it, **not as a
+> description of the fleet.**
+>
+> 🔑 **The defect worth naming, because it is not the usual one:** the replacement table was
+> written and this one was never retired. **Both are internally consistent. Both look
+> authoritative. And the obsolete one has seniority by position** — it sits ~200 lines earlier, so
+> a reader meets it first and may never reach the other.
+>
+> **Adding the correct version is not the same as removing the incorrect one**, and the second half
+> is the half that gets skipped: writing the new table *feels* like completing the task. Nothing in
+> either section is wrong; **the defect is that both exist.**
+>
+> ⚠️ Contents below are **57.x, two units, and one of them destroyed** — see the row markers.
 
 | | `icam365-01` | `icam365-02` |
 |---|---|---|
