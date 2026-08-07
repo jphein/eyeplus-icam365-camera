@@ -92,6 +92,35 @@ of detecting a presence.
 
 ---
 
+## 🚫 "It rebooted" and "it went away" are indistinguishable — only **uptime** separates them
+
+**[M] 2026-08-07.** A reboot command was issued over telnet; the connect **timed out**. The camera
+was flapping at the time, so *"no response to the reboot"* and *"rebooting, therefore no
+response"* produced **identical evidence**. A reboot was very nearly recorded that never happened.
+
+What caught it: **`/proc/uptime` kept climbing** — 2049 → 2506 across the window. A device that
+rebooted cannot have a rising uptime.
+
+> **Ping, port checks and connection timeouts cannot distinguish a reboot from an outage.** All
+> three are absent-response tests, and both states produce an absent response. **Uptime is the only
+> instrument that separates them**, because it is monotonic and it *resets*.
+
+Same shape as [verifying a revert by effect](#-verify-a-revert-by-observing-the-effect-not-by-grepping-for-what-you-deleted):
+the action was checked by its *invocation* (the command returned / did not return) instead of by the
+thing it was supposed to change.
+
+⚠️ **And the inverse bit the same operator minutes later.** A *second* reboot attempt was believed
+not to have run — the task was killed mid-flight to hand the job to a human — and **it had already
+landed.** The camera rebooted from a command whose task had been cancelled, while a person was about
+to power-cycle it. **Killing a task does not un-send what it already sent.** Caught only by reading
+the killed task's output instead of assuming a stopped task did nothing.
+
+**So the rule is symmetric, which is why it is worth stating as one:** *before* recording that a
+reboot happened, check uptime reset. *Before* recording that one did not happen, check uptime too —
+including after a cancelled attempt.
+
+---
+
 ## 🚫 A control strict enough to fail on a healthy device manufactures false negatives
 
 The rule above says *arm the instrument*. This is its mirror, and it is worse, because it fails
@@ -129,6 +158,51 @@ Three habits, in order of cheapness:
 **And note which way the error pointed.** The strict control was the *cautious* choice. Caution that
 is miscalibrated is not conservative — it just relocates the error to a place where it wears the
 costume of rigour.
+
+---
+
+## 🚫 "It rebooted" and "it went away" are indistinguishable — except by uptime
+
+A reboot was commanded over telnet. The connect **timed out**, the camera stopped
+answering ping, and both service ports went dark. Every available signal said *rebooting*.
+
+**It had not rebooted.** The command never reached it — the connect failed, so nothing was
+sent. The camera was mid-WiFi-flap, and a flapping camera and a rebooting camera present
+**identically** from the network: no ping, no ports, no shell. [M] — 2026-08-07.
+
+The only thing that separates them is on the device:
+
+```sh
+awk '{print int($1)}' /proc/uptime
+```
+
+**Uptime climbing across the event means no reboot happened**, however dead it looked.
+Uptime *resetting* is the only positive evidence one did. Readings of `2049 → 2506` are
+what stopped a reboot that never occurred from being written down as one — and everything
+measured "after the reboot" would have been attributed to a fresh boot it never had.
+
+> Generalises past reboots: **the absence of a device is not evidence about what the device
+> did.** Any claim of the form "X restarted / reset / reloaded" needs a monotonic counter
+> that resets, not an outage. This is [verify-by-effect](#-verify-a-revert-by-observing-the-effect-not-by-grepping-for-what-you-deleted)
+> applied to a claim about state rather than config.
+
+⚠️ **And note this sits opposite the flap itself.** On these cameras a WiFi flap is common,
+so *"it went quiet"* is weak evidence for anything. Do not build on it in either direction.
+
+## 🚫 Stopping a task does not undo what it already did
+
+A background task was killed specifically to hand its job to a human and avoid doing it
+twice. **It had already done it** — its own output said `reboot command sent`, logged in the
+seconds before the kill. [M] — 2026-08-07, the same afternoon as the row above, in the
+opposite direction.
+
+Two reboots would have landed on one camera, and the uptime trace the whole measurement
+depended on would have been quietly meaningless.
+
+**Read a stopped task's output before assuming it did nothing.** A kill stops what comes
+*next*; it says nothing about what already completed. The instinct is that cancelling
+undoes — it does not, and the gap is widest for exactly the actions worth cancelling,
+because those are the ones with effects outside the process.
 
 ---
 
