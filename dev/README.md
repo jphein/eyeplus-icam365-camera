@@ -1,0 +1,91 @@
+# Building and running your own code on these cameras
+
+**Status: the toolchain is verified ABI-exact. Running a binary on hardware is not yet
+confirmed** — the transfer route is the SD card and the card has not yet been back in a camera
+since staging. **[M]** on everything below except the final execution step, which is **[?]**.
+
+## The one thing to know
+
+**One toolchain serves both platforms.** The 57.x Augentix and 47.x xmedia families differ in
+kernel version, partition count, `/mnt` semantics, snapshot support, DID prefix and binary
+names — and are **byte-compatible at the ABI**:
+
+```
+ARMv7VE · EABI5 · VFPv4 · hard-float (VFP registers) · uClibc-ng 1.0.38
+interpreter /lib/ld-uClibc.so.0
+```
+
+## Toolchain
+
+Bootlin `armv7-eabihf--uclibc--stable-2025.08-1`, gcc **14.3.0**, triple
+`arm-buildroot-linux-uclibcgnueabihf`, installed at `~/toolchains/`.
+
+🔴 **A glibc toolchain (`arm-linux-gnueabihf`) will not work.** It produces binaries with the
+wrong interpreter path and the wrong libc, and the camera rejects them at exec time with a
+message that reads like a *missing file*. That is easy to misdiagnose as a bad transfer, so the
+`Makefile` asserts the interpreter on every build rather than leaving it to be discovered on a
+device with no `strace` and no `od`.
+
+## Build
+
+```sh
+make                      # builds every src/*.c, ABI-checked
+make static               # if you cannot verify the target's libc
+make card CARD=/media/jp/ICAMDBG
+```
+
+The ABI check is not ceremony: **a binary that compiles is not a binary that runs**, and the
+three properties checked (interpreter, CPU arch, float ABI) are exactly the three that fail
+silently at exec rather than loudly at link.
+
+## Getting code onto a camera — this is the hard part
+
+🔴 **BusyBox on these units is compiled with almost nothing.** Measured on 57.x:
+
+```
+MISS  base64  uudecode  xxd  od  printf  wget  tftp  nc  curl
+HAVE  dd  awk  sed  ash  sh
+```
+
+⚠️ **`command -v` and `which` LIE** — they report applets that are not compiled in. Test by
+*running*, never by asking.
+
+**So there is no network fetch and no binary decoder on the device.** A base64 blob transfers
+over the telnet pty intact (verified: 7064 bytes, uncorrupted) and then **there is nothing to
+decode it with.** That is why the SD card is the transport.
+
+### The card route
+
+```sh
+make card CARD=/media/jp/ICAMDBG      # stages into <card>/bin/
+# put the card in the camera, then on the camera:
+cp /mnt/bin/probe /tmp/ && chmod +x /tmp/probe && /tmp/probe
+```
+
+🔴 **The card is VFAT and carries NO EXECUTE BIT.** Running straight from `/mnt` fails with
+`Permission denied`, which reads as a broken build. **It must be copied off the card and
+`chmod +x` there.** `/tmp` is tmpfs (~29 MB free) — no flash wear, gone on reboot, which is what
+you want while iterating.
+
+🔴 **NEVER name anything `firmware.bin`.** On these devices a file with that name triggers a
+flash via `sdc_tool` at boot — the one action that bricks rather than inconveniences. It fires
+from **four** paths on 47.x and **three are not on the card**, including `/tmp/firmware.bin`.
+**Guard the filename, not the location.** See [`../docs/root-access.md`](../docs/root-access.md).
+
+## What's here
+
+| | |
+|---|---|
+| `src/hello.c` | smallest possible round-trip test |
+| `src/probe.c` | reports kernel, RAM, page size, CPU count, uid **from the kernel and libc directly** — because the shell misreports itself |
+
+## Linking against vendor libraries
+
+The 57.x rootfs carries `libuClibc-1.0.38.so`, `libstdc++.so.6.0.28`, `libgcc_s.so.1`,
+`libatomic.so.1`, `libnl.so.1.1.4`. The vendor application and its `libPPCS_API.so` live in a
+**nested squashfs** (`/bak/p2pcam.sqfs` on 57.x). Extract it before trying to link or inspect
+symbols; it is not on the root filesystem.
+
+⚠️ **`/` is a read-only squashfs.** Persistent changes go in `/home` (JFFS2). The boot hook
+chain is `custom_init.sh` → `start.sh`, both vendor shell scripts — there is no systemd, no
+sysvinit and no package manager.
