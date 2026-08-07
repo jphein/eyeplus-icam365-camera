@@ -47,9 +47,49 @@ Power the camera on. The firmware runs it **as `uid=0(root)`** during boot.
 > these devices or on media that mounts into them** — not in `/tmp`, not as a scratch name, not
 > "just to test the path". **Guard the filename, not the location.**
 >
-> **[?] Unmeasured on 57.x:** whether it also has device-side trigger paths beyond the card root.
-> **The 47.x count came from reading `start.sh`; nobody has read 57.x's equivalent for this.**
-> **Do not assume 57.x is limited to the card just because that is where it was first found.**
+> ### ✅ CLOSED 2026-08-07 — 57.x has the same hole. `[?]` → `[M]`.
+>
+> `grep -n firmware.bin /bak/start.sh` on `.223` (Augentix `57.0.2.0`), `nebula-shellhunt`:
+>
+> | line | path | invocation |
+> |---|---|---|
+> | 163 | **`/home/firmware.bin`** | `sdc_tool -d $BOARD_ID -c /home/model.ini …` |
+> | 293 | `/mnt/firmware.bin` | `sdc_tool -d $BOARD_ID -c /home/model.ini …` ← **the only one the old guard covered** |
+> | 596 | 🔴 **`/tmp/firmware.bin`** | `sdc_tool -d $BOARD_ID /tmp/firmware.bin` |
+>
+> **Three paths. One is the card.** The guard as written covered **1 of 3 on 57.x** and 1 of 4 on
+> 47.x. **Both platforms, same hole.**
+>
+> ## 🔴 The `/tmp` path is the dangerous one, and it is a DELAYED brick
+>
+> ```sh
+> umount /p2pcam
+> if [ -f /tmp/firmware.bin ]; then
+>         mount -o rw,remount /bak
+>     sdc_tool -d $BOARD_ID /tmp/firmware.bin      # <- note: NO -c model.ini
+>     sync
+> else
+>     echo "Crashed ? dump log..."
+> ```
+>
+> * **It fires on shutdown or `p2pcam` exit — not at boot.** So a file dropped in `/tmp` **arms a
+>   flash that goes off later**, at a moment nobody associates with having created it. **A delayed
+>   brick is far worse than an immediate one: the causal link is invisible**, and the obvious
+>   suspect will be whatever happened at shutdown.
+> * **`/tmp` is tmpfs — the default place anyone scratches a file.** `/home` at least looks like
+>   config; nobody hesitates before writing to `/tmp`.
+> * **[I]** It omits `-c /home/model.ini`, which the other two pass — **a different, less-checked
+>   flash mode.**
+>
+> ✅ **The guard, now fully specified for both platforms:**
+> **No file named `firmware.bin` in `/tmp`, `/home`, `/mnt`, or on the card — ever, on any unit.**
+> On 57.x the `/tmp` one triggers **at shutdown, not at boot**, so "it didn't flash when I rebooted"
+> is not evidence that it is safe.
+>
+> ⚠️ **A grep for the hazard string also matches the *documentation* of the hazard.** The same
+> search flagged `/bak/custom_pre_init.sh` — which turned out to contain only the safety comment
+> *"Never writes anything named `firmware.bin`."* **A boot hook was nearly reported as a brick
+> vector. Read the match before reporting the hit.**
 
 > ⚠️ **A card smaller than 2 GB silently does nothing** on at least one hook in this family — a
 > perfect false negative.

@@ -652,8 +652,20 @@ off two live cameras. **Grep cannot see them.** JFFS2 stores directory-entry nam
 **compresses data nodes**, so a raw image is searchable for *filenames* and blind to *contents*.
 
 > **A zero here is indistinguishable from "the string is in a compressed node."** Extract the
-> filesystem (`jefferson`; `binwalk` identifies JFFS2 but will not extract it) or do not claim an
-> absence.
+> filesystem or do not claim an absence.
+
+> ### ⚠️ Correction — the ARCHIVE is fine; **raw `grep` over it** is what is void
+>
+> An earlier phrasing of this entry read as *"the dump can't answer content questions."* **That is
+> wrong and it would retire a genuinely useful resource on the strength of one instrument's
+> limitation.** A parser that **decompresses the data nodes** reads contents perfectly well — that
+> is how `start.sh`, `hwcfg.ini` and `hardinfo.bin` were recovered from this same class of image.
+> *(`scratch/icam365-probe/jffs2_extract.py`, `jffs2_allversions.py`; `binwalk` identifies JFFS2 but
+> will not extract it — `jefferson` will.)*
+>
+> 🔑 **"This tool cannot see it" and "it is not visible" are different claims** — the same
+> distinction as [501-vs-404](vendor-api.md) and *first-found*, now pointed at our own toolchain.
+> **The zero was correct *about raw grep*, and correctly not reported as an answer.**
 
 ### 🔑 The trap is sharper than "validate your instrument"
 
@@ -679,6 +691,23 @@ live in different structures with different visibility.
 it touched no hardware, which is a good instinct that pointed at the hard way round.** When a
 hands-off route turns out to need a decompressor, check whether someone else's hands are already on
 a device that just prints the answer.
+
+---
+
+## 🚫 A grep for a hazard string matches the *documentation* of the hazard
+
+Searching a live 57.x unit for `firmware.bin` flagged **`/bak/custom_pre_init.sh`** — the **boot
+hook**. It was nearly reported as a brick vector. **[M] 2026-08-07**
+
+The only occurrence is a safety comment: *"Never writes anything named `firmware.bin`."*
+
+> **The more carefully someone documents a hazard in code, the more likely their file is to appear
+> in a search for it** — so a hazard sweep systematically surfaces the most safety-conscious files
+> it can find. **Read the match before reporting the hit.**
+
+⚠️ **And note the direction of the error: it accuses the careful.** A file with no comment about
+`firmware.bin` would not have matched. **The author's diligence is what put them on the list**, and
+a reviewer skimming filenames-with-hits would have flagged exactly the wrong file.
 
 ---
 
