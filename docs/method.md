@@ -1041,6 +1041,44 @@ current state. **The role most responsible for catching stale assertions is stru
 likely to make them.**
 
 ---
+## 🚫 An unproven branch beside a proven one is not redundancy — it is a decoration
+
+A dashboard matched cameras by **entity-name glob** *and* by **label**, and that was read as two
+independent routes. **[M] 2026-08-07**
+
+**It was one.** The onboarding script **labelled but did not rename**, so a new camera would land as
+`camera.10_0_10_<n>` — **matching no glob.** Its only route was the label branch, which had been
+verified to *resolve* but never shown to **render a camera on its own**, because every labelled
+camera so far *also* matched a glob.
+
+> 🔑 **Not redundancy. A single unproven mechanism wearing a spare.**
+>
+> And the failure runs the dangerous way: the reasoning had **two** mechanisms covering the new
+> case. There was **one**, and it was **the untested one.** ⚠️ **The appearance of redundancy made
+> the risk look lower than it was** — the opposite of what a spare is for.
+
+**Redundancy is only redundancy if each branch has been shown to carry the load *alone*.** Until
+then you have one mechanism and a decoration, **and you will reason about risk as though you had
+two.**
+
+### The check, and it is not "is the branch configured"
+
+| question | what it establishes |
+|---|---|
+| Is the branch present? | nothing |
+| Does it **resolve** to entities? | it is not dead — see [the dead-redundancy entry](#-a-redundant-mechanism-that-is-silently-dead-looks-exactly-like-one-that-is-working) |
+| 🔑 **Would it carry a case the other branch misses?** | **the only one that makes it redundancy** |
+
+**Construct the case the other branch cannot handle, and check this one catches it.** If no such
+case exists yet, say so — *"verified to resolve; not verified to carry load alone"* — rather than
+counting it.
+
+⚠️ **This is the sibling of the dead-redundancy entry and strictly worse.** A *dead* branch
+contributes nothing and the live one still works. An *unproven* branch may be the only thing
+covering a case — so when it fails, it fails **alone and silently**, with a second mechanism on
+paper that was never going to fire.
+
+---
 
 ## ✅ The pattern, and the habit that catches all of it
 

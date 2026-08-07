@@ -94,8 +94,25 @@ tile still renders**, so the generator reports success.
 > dashboard renders — and the camera is invisible.**
 >
 > 🔴 **So the "dynamic" property is closed by a script step, not by a property of the system.**
-> Record it as a **known conditional, not as done.** The onboarding script fails non-zero if the
-> step is skipped, which is the best available mitigation short of the custom integration.
+> Record it as a **known conditional, not as done.**
+
+✅ **Verified end-to-end 2026-08-07** — the exact path a new camera takes, run reversibly on a live
+unit: entry created → **entity landed as `camera.10_0_10_223`** → labelled (`['icam365']`,
+confirmed by re-read) → renamed to `camera.icam365_<slug>` (confirmed by re-read) →
+`label_entities('icam365')` includes it → entry deleted, count restored. **[M]**
+
+> ⚠️ **The invisible shape was *observed*, not predicted.** `camera.10_0_10_223` existed on screen
+> before the rename. That is the difference between a hazard someone agreed with and one someone
+> saw.
+
+### 🔴 Rename at onboarding only — and never key on the name
+
+Renaming is safe **only on an entity with no references yet.** Renaming an established entity breaks
+whatever points at it.
+
+> **Name it well; never key on it.** The dashboard keys on the **label**; identity keys on the
+> **real MAC**. The *name* is for humans and for one glob, and it is the one thing that may change.
+> **Conflating "name it usefully" with "key on the name" is what produced the card-type bug.**
 
 ### ⚠️ Two `auto-entities` branches are dead — and they are dead for OPPOSITE reasons
 
@@ -120,6 +137,14 @@ Measured: `label:icam365` → 3 entities ✅ live · `label:icam365_rtsp` → no
 
 *(A third branch — a hardcoded `entity_id` for one camera — **was** a true fossil and has been
 removed, replaced by a comment. It had outlived its condition within hours of being written.)*
+
+> ✅ **And it is now *provably* safe to have removed, which is stronger than "looks dead".** It was
+> dead once when that camera was renamed; it is dead again because onboarding now **renames every
+> new camera away from that shape by construction.** **[M]**
+>
+> 🔑 **"Nothing currently matches it" and "nothing can match it" are different claims** — the first
+> is a fact about today's inventory, the second about the mechanism. **Only the second justifies
+> deletion**, and it is the first thing all day to make that move.
 
 ## Entities
 
