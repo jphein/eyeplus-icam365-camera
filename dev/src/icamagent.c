@@ -520,6 +520,149 @@ static void api(int fd)
     sendz(fd, "]}\n");
 }
 
+/* ---------- /inventory: phase-1 software discovery ----------------------- */
+
+/* 🔴 READS ONLY. Nothing here spawns a process, and that is the whole point:
+ * the off-device half proposes probes, and if the device could run arbitrary
+ * ones then a hallucination would become an execution. Everything phases 1 and
+ * 2 need is a READ — directories, /proc, /sys, /dev — so the device never
+ * grows an execution path for a model to aim at.
+ *
+ * Streamed rather than collected into the findings array: F[128] with 220-byte
+ * values cannot hold a rootfs listing, and truncating an inventory produces the
+ * most dangerous artefact available here — a SHORT LIST THAT LOOKS COMPLETE. */
+
+struct dctx { int fd; const char *dir; int *first; };
+
+static void inv_entry(const char *name, void *v)
+{
+    struct dctx *c = v;
+    char path[512], link[256], ename[256], elink[512], out[1200];
+    struct stat st;
+    ssize_t ln;
+
+    if (!strcmp(name, ".") || !strcmp(name, "..")) return;
+    snprintf(path, sizeof path, "%s/%s", c->dir, name);
+
+    link[0] = 0;
+    ln = readlink(path, link, sizeof link - 1);
+    if (ln > 0) link[ln] = 0;
+
+    if (lstat(path, &st) != 0) st.st_size = 0, st.st_mode = 0;
+
+    jesc(ename, sizeof ename, name);
+    jesc(elink, sizeof elink, link);
+    snprintf(out, sizeof out,
+             "%s{\"name\":\"%s\",\"size\":%ld,\"exec\":%s,\"link\":\"%s\"}",
+             *c->first ? "" : ",", ename, (long)st.st_size,
+             (st.st_mode & 0111) ? "true" : "false", elink);
+    *c->first = 0;
+    sendz(c->fd, out);
+}
+
+static void inv_dir(int fd, const char *dir)
+{
+    int first = 1;
+    struct dctx c;
+    char head[128];
+    c.fd = fd; c.dir = dir; c.first = &first;
+    snprintf(head, sizeof head, "\"%s\":[", dir);
+    sendz(fd, head);
+    dir_each(dir, inv_entry, &c);
+    sendz(fd, "]");
+}
+
+static long slurp_field(const char *path, const char *key)
+{
+    char b[2048], *p;
+    int f = open(path, O_RDONLY);
+    ssize_t n;
+    if (f < 0) return -1;
+    n = read(f, b, sizeof b - 1);
+    close(f);
+    if (n <= 0) return -1;
+    b[n] = 0;
+    p = strstr(b, key);
+    return p ? strtol(p + strlen(key), NULL, 10) : -1;
+}
+
+/* 🔴 THESE ARE TASKS, NOT PROCESSES — and the distinction is not pedantry.
+ *
+ * Walking PID NUMBERS (rather than reading /proc's directory listing) reaches
+ * /proc/<tid>/ for every THREAD, because those directories exist and are
+ * readable even though readdir(/proc) never lists them. The first version of
+ * this endpoint reported 26 entries for the vendor application. It runs ONE.
+ *
+ * Left unlabelled that error compounds: every later conclusion about CPU load,
+ * memory and "needless daemons to kill" would inherit a rootfs that appears to
+ * run two dozen copies of its own camera app. So each entry carries its `tgid`,
+ * and `thread` is true whenever tgid != pid. Group by tgid to count processes.
+ *
+ * Same failure shape as this platform's other traps: a NAME standing in for an
+ * IDENTITY. A pid-shaped number is not a process. */
+static void inv_tasks(int fd)
+{
+    int first = 1, p;
+    sendz(fd, "\"tasks\":[");
+    for (p = 1; p < 8192; p++) {
+        char path[64], raw[512], esc[1200], out[1500], comm[64] = "";
+        int f, i;
+        long tgid;
+        ssize_t n;
+        snprintf(path, sizeof path, "/proc/%d/cmdline", p);
+        f = open(path, O_RDONLY);
+        if (f < 0) continue;
+        n = read(f, raw, sizeof raw - 1);
+        close(f);
+        if (n <= 0) { raw[0] = 0; n = 0; }        /* kernel threads: empty cmdline */
+        for (i = 0; i < n - 1; i++) if (!raw[i]) raw[i] = ' ';   /* NUL -> space */
+        raw[n > 0 ? n : 0] = 0;
+
+        snprintf(path, sizeof path, "/proc/%d/comm", p);
+        f = open(path, O_RDONLY);
+        if (f >= 0) {
+            ssize_t m = read(f, comm, sizeof comm - 1);
+            close(f);
+            if (m > 0) { comm[m] = 0; for (i = 0; comm[i]; i++) if (comm[i] == '\n') comm[i] = 0; }
+        }
+        snprintf(path, sizeof path, "/proc/%d/status", p);
+        tgid = slurp_field(path, "Tgid:");
+
+        jesc(esc, sizeof esc, raw);
+        snprintf(out, sizeof out,
+                 "%s{\"pid\":%d,\"tgid\":%ld,\"thread\":%s,\"comm\":\"%s\",\"argv\":\"%s\"}",
+                 first ? "" : ",", p, tgid,
+                 (tgid > 0 && tgid != p) ? "true" : "false", comm, esc);
+        first = 0;
+        sendz(fd, out);
+    }
+    sendz(fd, "]");
+}
+
+static void inventory(int fd)
+{
+    sendz(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+              "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{");
+    sendz(fd, "\"_how\":\"getdents64 + lstat + readlink + /proc reads. "
+              "NO process is spawned by this endpoint.\",");
+
+    /* ⚠️ A BusyBox applet symlink is a CLAIM, not a capability. These units
+     * carry symlinks for applets that were never compiled in, so `command -v`
+     * and this listing agree with each other and both lie. The only proof is
+     * running the applet — which this endpoint deliberately will not do. The
+     * field name says claimed so a reader cannot forget. */
+    sendz(fd, "\"_applets_are_claims\":\"names below may be symlinks to busybox for "
+              "applets NOT compiled in; confirm by running, never by listing\",");
+
+    inv_dir(fd, "/bin");    sendz(fd, ",");
+    inv_dir(fd, "/sbin");   sendz(fd, ",");
+    inv_dir(fd, "/usr/bin");sendz(fd, ",");
+    inv_dir(fd, "/usr/sbin");sendz(fd, ",");
+    inv_dir(fd, "/lib");    sendz(fd, ",");
+    inv_tasks(fd);
+    sendz(fd, "}\n");
+}
+
 static int serve(int port)
 {
     int srv = socket(AF_INET, SOCK_STREAM, 0), on = 1;
@@ -547,6 +690,8 @@ static int serve(int port)
             if (strncmp(req, "POST /lore", 10) == 0) {
                 /* no re-probe: storing lore must not cost a discovery pass */
                 lore_recv(c, req, (size_t)n, sizeof req - 1);
+            } else if (strncmp(req, "GET /inventory", 14) == 0) {
+                inventory(c);               /* no discovery pass: different question */
             } else {
                 NF = 0;
                 discover();                 /* re-probe per request: cheap, always current */
