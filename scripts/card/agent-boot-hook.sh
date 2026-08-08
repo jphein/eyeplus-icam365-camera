@@ -1,0 +1,79 @@
+#!/bin/sh
+# agent-boot-hook.sh — make icamagent survive a reboot, and keep the SD card
+# clear of vendor recordings.
+#
+# THIS FILE IS NOT RUN DIRECTLY. It documents two shell blocks to APPEND to the
+# vendor boot hook /home/custom_pre_init.sh (jffs2, persistent). That hook is
+# already in the vendor boot chain — start.sh calls it — so anything appended
+# here runs on every boot.
+#
+# ============================ WHY THIS EXISTS ==============================
+# icamagent was first run from /tmp via SSH with no boot hook. /tmp is tmpfs, so
+# a reboot erased it and nothing brought it back — the camera looked "dead" while
+# every vendor service was fine. The fix is not to store the binary somewhere
+# exec-capable (the card is FAT — no exec bit — and /home is jffs2 but ~83% full,
+# 648 KB free, and holds the WiFi + PPCS identity). The fix is: the CARD is the
+# persistent store, and a boot hook copies the binary to /tmp and runs it every
+# boot. The card is the source of truth; /tmp is rebuilt from it on each boot.
+#
+# ============================= CARD LAYOUT =================================
+#   /mnt/mmc01/0/agent/icamagent      <- the binary, staged on the card (vfat)
+# Stage it with, from a workstation that can SSH the camera:
+#   cat build/icamagent | ssh -p 2222 -o PubkeyAcceptedKeyTypes=+ssh-rsa \
+#       root@<cam> 'mkdir -p /mnt/mmc01/0/agent && cat > /mnt/mmc01/0/agent/icamagent'
+#   # then verify md5 on BOTH ends before trusting it.
+#
+# ============================== INSTALL ===================================
+#   1. BACK UP FIRST:  cp /home/custom_pre_init.sh /home/custom_pre_init.sh.bak
+#   2. Append the two blocks below to /home/custom_pre_init.sh.
+#   3. 🔴 SYNTAX-CHECK or you brick boot:  sh -n /home/custom_pre_init.sh
+#   4. Validate WITHOUT rebooting: kill icamagent, rm /tmp/icamagent, run the
+#      launcher loop by hand, confirm :8088 comes back from the card copy.
+#
+# ============================== HAZARDS ===================================
+# 🔴 The launcher MUST be backgrounded. start.sh WAITS for custom_pre_init.sh;
+#    a foreground loop stalls boot. Both blocks below end in `&`.
+# 🔴 NEVER name anything on the card firmware.bin — start.sh feeds that straight
+#    to the flasher and bricks the unit. The binary is named "icamagent".
+# ⚠️ The card's stable mount is /mnt/mmc01/0. Early in boot the vendor briefly
+#    mounts it at /mnt and then `umount /mnt`s it, so the launcher waits and
+#    tries both paths rather than assuming one.
+
+# ---------------------------------------------------------------------------
+# BLOCK 1 — icamagent auto-start from the SD card (survives reboot)
+# ---------------------------------------------------------------------------
+# --- icamagent auto-start from SD card (survives reboot) --- remove this block to revert
+(
+  n=0
+  while [ $n -lt 120 ]; do
+    for c in /mnt/mmc01/0/agent /mnt/agent; do
+      if [ -f "$c/icamagent" ]; then
+        if ! pidof icamagent >/dev/null 2>&1; then
+          cp "$c/icamagent" /tmp/icamagent 2>/dev/null
+          chmod +x /tmp/icamagent 2>/dev/null
+          nohup /tmp/icamagent -w 8088 </dev/null >/tmp/icamagent.log 2>&1 &
+        fi
+        exit 0
+      fi
+    done
+    n=$((n + 1)); sleep 5
+  done
+) &
+# --- end icamagent auto-start ---
+
+# ---------------------------------------------------------------------------
+# BLOCK 2 — SD recording janitor (keep the card clear of vendor motion clips)
+# ---------------------------------------------------------------------------
+# The vendor app records motion clips to /mnt/mmc01/0/<date>/ and there is no
+# clean config toggle we could find (see notes/ and docs/). This deletes the
+# date directories on a timer while preserving /agent. The glob `20*` matches
+# date dirs (2026-…) and never matches `agent`.
+# --- SD recording janitor (keep card clean) --- remove this block to revert
+(
+  while true; do
+    rm -rf /mnt/mmc01/0/20* 2>/dev/null
+    rm -rf /mnt/mmc01/0/.Trash-1000 2>/dev/null
+    sleep 180
+  done
+) &
+# --- end SD recording janitor ---
