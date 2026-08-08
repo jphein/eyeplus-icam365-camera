@@ -347,6 +347,15 @@ static void sendz(int fd, const char *s) { send_all(fd, s, strlen(s)); }
 static char LORE[LORE_MAX + 1];
 static long LORE_AT = -1;          /* camera uptime when pushed; -1 = never */
 
+/* The MODEL PROMPT the off-device agent is working under — pushed here so the
+ * device page shows not just what was concluded but WHAT THE AGENT WAS ASKED.
+ * Same RAM-only, injection-escaped, isolated-VLAN reasoning as LORE above; it is
+ * display text and nothing more. Sized larger because the system prompt carries
+ * the whole curriculum phase and the standing rules. */
+#define PROMPT_MAX 8000
+static char PROMPTX[PROMPT_MAX + 1];
+static long PROMPT_AT = -1;
+
 /* HTML-escape into a bounded buffer. The lore is model-generated text that we
  * splice into a page — unescaped it is both a rendering bug and an injection
  * vector, and the model has no idea it is writing HTML. */
@@ -375,7 +384,11 @@ static long uptime_now(void)
     return strtol(b, NULL, 10);
 }
 
-static void lore_recv(int fd, char *req, size_t have, size_t cap)
+/* Receive a POST body into one named RAM slot. Generic over (dst, dst_max, at)
+ * so /lore and /prompt share exactly one parser — a second copy would be a
+ * second place for the Content-Length handling to drift. */
+static void slot_recv(int fd, char *req, size_t have, size_t cap,
+                      char *dst, size_t dst_max, long *at, const char *label)
 {
     char *hdrend = strstr(req, "\r\n\r\n"), *p;
     long want = 0;
@@ -393,7 +406,7 @@ static void lore_recv(int fd, char *req, size_t have, size_t cap)
             break;
         }
     if (want < 0) want = 0;
-    if (want > (long)LORE_MAX) want = LORE_MAX;
+    if (want > (long)dst_max) want = (long)dst_max;
 
     bodyhave = have - (size_t)(hdrend + 4 - req);
     while ((long)bodyhave < want && have < cap) {
@@ -403,15 +416,15 @@ static void lore_recv(int fd, char *req, size_t have, size_t cap)
         bodyhave += (size_t)n;
     }
     if ((long)bodyhave > want) bodyhave = (size_t)want;
-    if (bodyhave > LORE_MAX) bodyhave = LORE_MAX;
+    if (bodyhave > dst_max) bodyhave = dst_max;
 
-    memcpy(LORE, hdrend + 4, bodyhave);
-    LORE[bodyhave] = 0;
-    LORE_AT = uptime_now();
+    memcpy(dst, hdrend + 4, bodyhave);
+    dst[bodyhave] = 0;
+    *at = uptime_now();
 
     sendz(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
               "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\nstored\n");
-    fprintf(stderr, "icamagent: lore updated, %u bytes\n", (unsigned)bodyhave);
+    fprintf(stderr, "icamagent: %s updated, %u bytes\n", label, (unsigned)bodyhave);
 }
 
 static void page(int fd)
@@ -467,6 +480,27 @@ static void page(int fd)
                   "A process off-device reads <a style='color:#58a6ff' href='/api'>/api</a>, "
                   "asks a model what changed, and POSTs the answer back to "
                   "<code>/lore</code>.</div>");
+    }
+    sendz(fd, "</div>");
+
+    /* the model prompt — what the agent was ASKED, pushed in alongside the lore.
+     * Shown so the page documents the question, not only the answer. */
+    sendz(fd, "<div class=c><h2>What the agent was asked</h2>");
+    if (PROMPT_AT >= 0) {
+        static char pesc[PROMPT_MAX * 6 + 16];
+        hesc(pesc, sizeof pesc, PROMPTX);
+        snprintf(buf, sizeof buf,
+                 "<div class=sub>the exact prompt the loremaster sent the model, "
+                 "pushed at uptime %ld s &mdash; the curriculum phase and the "
+                 "standing rules it works under.</div>"
+                 "<pre style='max-height:22em;overflow:auto'>", PROMPT_AT);
+        sendz(fd, buf);
+        sendz(fd, pesc);
+        sendz(fd, "</pre>");
+    } else {
+        sendz(fd, "<div class=sub>No prompt pushed yet. The off-device agent POSTs "
+                  "the system prompt it is using to <code>/prompt</code> so this page "
+                  "shows what the model is being asked, not just what it concluded.</div>");
     }
     sendz(fd, "</div>");
 
@@ -680,7 +714,7 @@ static int serve(int port)
     for (;;) {
         /* static, not stack: a POST body can be several KB and this is a
          * single-threaded server on a device where stack is not free. */
-        static char req[LORE_MAX + 2048];
+        static char req[PROMPT_MAX + 2048];    /* must hold the largest POST body */
         int c = accept(srv, NULL, NULL);
         ssize_t n;
         if (c < 0) continue;
@@ -688,8 +722,10 @@ static int serve(int port)
         if (n > 0) {
             req[n] = 0;
             if (strncmp(req, "POST /lore", 10) == 0) {
-                /* no re-probe: storing lore must not cost a discovery pass */
-                lore_recv(c, req, (size_t)n, sizeof req - 1);
+                /* no re-probe: storing a slot must not cost a discovery pass */
+                slot_recv(c, req, (size_t)n, sizeof req - 1, LORE, LORE_MAX, &LORE_AT, "lore");
+            } else if (strncmp(req, "POST /prompt", 12) == 0) {
+                slot_recv(c, req, (size_t)n, sizeof req - 1, PROMPTX, PROMPT_MAX, &PROMPT_AT, "prompt");
             } else if (strncmp(req, "GET /inventory", 14) == 0) {
                 inventory(c);               /* no discovery pass: different question */
             } else {
