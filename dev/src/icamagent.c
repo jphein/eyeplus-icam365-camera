@@ -356,6 +356,14 @@ static long LORE_AT = -1;          /* camera uptime when pushed; -1 = never */
 static char PROMPTX[PROMPT_MAX + 1];
 static long PROMPT_AT = -1;
 
+/* WHAT THE AGENT DID — the commands actually executed on this device and their
+ * results, pushed in so the page shows the ACTION between the question and the
+ * conclusion. With the executor now running probes as root, this is the audit
+ * the device itself displays. Same RAM-only, escaped, isolated-VLAN contract. */
+#define ACTIONS_MAX 8000
+static char ACTIONS[ACTIONS_MAX + 1];
+static long ACTIONS_AT = -1;
+
 /* HTML-escape into a bounded buffer. The lore is model-generated text that we
  * splice into a page — unescaped it is both a rendering bug and an injection
  * vector, and the model has no idea it is writing HTML. */
@@ -462,29 +470,11 @@ static void page(int fd)
     }
     sendz(fd, "</table></div>");
 
-    /* interpretation — pushed in, never computed here */
-    sendz(fd, "<div class=c><h2>What it means</h2>");
-    if (LORE_AT >= 0) {
-        static char esc[LORE_MAX * 6 + 16];
-        hesc(esc, sizeof esc, LORE);
-        snprintf(buf, sizeof buf,
-                 "<div class=sub>pushed by the loremaster at uptime %ld s &mdash; "
-                 "the camera measures, something with memory interprets. "
-                 "<b>Suggestions only; nothing here has been executed.</b></div><pre>", LORE_AT);
-        sendz(fd, buf);
-        sendz(fd, esc);
-        sendz(fd, "</pre>");
-    } else {
-        sendz(fd, "<div class=sub>Nothing pushed yet. This device reports what it "
-                  "measures; it has 11 MB of RAM and cannot interpret its own findings. "
-                  "A process off-device reads <a style='color:#58a6ff' href='/api'>/api</a>, "
-                  "asks a model what changed, and POSTs the answer back to "
-                  "<code>/lore</code>.</div>");
-    }
-    sendz(fd, "</div>");
+    /* THE THREE PUSH-IN SLOTS, in narrative order: asked -> did -> concluded.
+     * The device measures everything above; these three are filled from off
+     * device, because interpretation and action need memory this device lacks. */
 
-    /* the model prompt — what the agent was ASKED, pushed in alongside the lore.
-     * Shown so the page documents the question, not only the answer. */
+    /* 1. asked — the model prompt */
     sendz(fd, "<div class=c><h2>What the agent was asked</h2>");
     if (PROMPT_AT >= 0) {
         static char pesc[PROMPT_MAX * 6 + 16];
@@ -501,6 +491,46 @@ static void page(int fd)
         sendz(fd, "<div class=sub>No prompt pushed yet. The off-device agent POSTs "
                   "the system prompt it is using to <code>/prompt</code> so this page "
                   "shows what the model is being asked, not just what it concluded.</div>");
+    }
+    sendz(fd, "</div>");
+
+    /* 2. did — the commands actually executed on this device, and their output */
+    sendz(fd, "<div class=c><h2>What it did</h2>");
+    if (ACTIONS_AT >= 0) {
+        static char aesc[ACTIONS_MAX * 6 + 16];
+        hesc(aesc, sizeof aesc, ACTIONS);
+        snprintf(buf, sizeof buf,
+                 "<div class=sub>probes actually run on this device (as root, "
+                 "read-only, guarded), pushed at uptime %ld s &mdash; the action "
+                 "between the question and the conclusion.</div>"
+                 "<pre style='max-height:22em;overflow:auto'>", ACTIONS_AT);
+        sendz(fd, buf);
+        sendz(fd, aesc);
+        sendz(fd, "</pre>");
+    } else {
+        sendz(fd, "<div class=sub>Nothing executed yet. When the agent runs a probe "
+                  "on this device its command and output are POSTed to "
+                  "<code>/actions</code> &mdash; an audit the device displays itself.</div>");
+    }
+    sendz(fd, "</div>");
+
+    /* 3. concluded — the interpretation, pushed in, never computed here */
+    sendz(fd, "<div class=c><h2>What it means</h2>");
+    if (LORE_AT >= 0) {
+        static char esc[LORE_MAX * 6 + 16];
+        hesc(esc, sizeof esc, LORE);
+        snprintf(buf, sizeof buf,
+                 "<div class=sub>pushed by the loremaster at uptime %ld s &mdash; "
+                 "the camera measures, something with memory interprets.</div><pre>", LORE_AT);
+        sendz(fd, buf);
+        sendz(fd, esc);
+        sendz(fd, "</pre>");
+    } else {
+        sendz(fd, "<div class=sub>Nothing pushed yet. This device reports what it "
+                  "measures; it has 11 MB of RAM and cannot interpret its own findings. "
+                  "A process off-device reads <a style='color:#58a6ff' href='/api'>/api</a>, "
+                  "asks a model what changed, and POSTs the answer back to "
+                  "<code>/lore</code>.</div>");
     }
     sendz(fd, "</div>");
 
@@ -726,6 +756,8 @@ static int serve(int port)
                 slot_recv(c, req, (size_t)n, sizeof req - 1, LORE, LORE_MAX, &LORE_AT, "lore");
             } else if (strncmp(req, "POST /prompt", 12) == 0) {
                 slot_recv(c, req, (size_t)n, sizeof req - 1, PROMPTX, PROMPT_MAX, &PROMPT_AT, "prompt");
+            } else if (strncmp(req, "POST /actions", 13) == 0) {
+                slot_recv(c, req, (size_t)n, sizeof req - 1, ACTIONS, ACTIONS_MAX, &ACTIONS_AT, "actions");
             } else if (strncmp(req, "GET /inventory", 14) == 0) {
                 inventory(c);               /* no discovery pass: different question */
             } else {
