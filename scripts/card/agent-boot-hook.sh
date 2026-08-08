@@ -30,6 +30,23 @@
 #   4. Validate WITHOUT rebooting: kill icamagent, rm /tmp/icamagent, run the
 #      launcher loop by hand, confirm :8088 comes back from the card copy.
 #
+# ====================== 🔴 SSH BREAKS ON EVERY REBOOT =====================
+# The persistent dropbear (started from custom_pre_init.sh / start.sh with
+# `mount -o bind /home/root /root`) REFUSES pubkey auth after a reboot, because
+# /home/root, /home/root/.ssh and authorized_keys come back world-writable
+# (0777) and dropbear rejects a world-writable $HOME. A one-time `chmod` does NOT
+# survive — the perms reset on the next boot. The durable fix is a chmod in the
+# boot hook, IMMEDIATELY BEFORE the dropbear start line:
+#
+#   chmod 700 /home/root /home/root/.ssh 2>/dev/null
+#   chmod 600 /home/root/.ssh/authorized_keys 2>/dev/null
+#   mount -o bind /home/root /root 2>/dev/null; /home/sbin/dropbearmulti dropbear ...
+#
+# Install it in place with sed against the existing dropbear line:
+#   sed -i 's#mount -o bind /home/root /root#chmod 700 /home/root /home/root/.ssh 2>/dev/null; chmod 600 /home/root/.ssh/authorized_keys 2>/dev/null; mount -o bind /home/root /root#' /home/custom_pre_init.sh
+# Telnet on :2323 (busybox telnetd -l /bin/sh, passwordless) is the recovery path
+# when SSH is locked out — that is what this depends on staying installed.
+#
 # ============================== HAZARDS ===================================
 # 🔴 The launcher MUST be backgrounded. start.sh WAITS for custom_pre_init.sh;
 #    a foreground loop stalls boot. Both blocks below end in `&`.
