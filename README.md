@@ -189,12 +189,14 @@ cause looks like an improvement.
 | ✅ PTZ | ONVIF `ContinuousMove` and HA's `onvif.ptz`. No presets, but the mechanical limits are repeatable, so **a "go to a known corner" macro exists** — aim is recoverable, not irreversible |
 | ✅ Local provisioning | [No cloud account needed](docs/provisioning.md) |
 | ✅ **Day/night (IR-cut)** | **Vendor channel only** — `SET_DAYNIGHT`, [measured by the image going monochrome and back](#specifications). ONVIF cannot: the imaging operations do not exist |
+| ✅ **Image flip** | **Native — `/bak/hwcfg.ini` `sensor_position`**, applied in the ISP before encode (RTSP, snapshots, recording, OSD all fixed). Reboot required. [Details](docs/imaging-controls.md#-native-image-flip--the-right-layer-fixes-every-consumer) |
+| ✅ **ISP controls** | `df_set_flip` / `df_isp_daynight` / `df_set_fps` — vendor ISP command table, [from decompiled app + p2pcam strings](docs/imaging-controls.md#control-command-surface-from-the-decompiled-app--p2pcam-strings) |
 | ✅ **Two-way audio** | **Vendor channel only** — `818` + G.711A on channel 5, [confirmed by ear at the device](#specifications). ONVIF has no backchannel at all |
 | ✅ Availability monitoring | HA binary sensor + health sensor |
 | ✅ WiFi persistence | 🔑 **SOLVED — and it was never a save failure.** [The firmware deliberately DELETES the WiFi config](docs/provisioning.md#-solved--the-firmware-deletes-the-wifi-config-on-purpose) — `p2pcam` `remove()`s eleven `/home` paths including both backups — **while the camera is still running**, so the loss is invisible until the next boot. A [fix is deployed and verified on live flash](docs/provisioning.md#-the-fix--survive-the-wipe-rather-than-prevent-it) using a vendor hook that does not exist on stock units, modifying no vendor file. ⚠️ **The instruction that used to sit here — *"every camera needs one supervised app pairing before isolation"* — is withdrawn as premature.** It was derived from a cause that is [retracted to unproven](#-retracted-2026-08-06-icam365-01-was-app-paired-in-2024-with-cloud); the two units differ in **firmware** as well as pairing. If firmware is the real variable the correct instruction is *"run `57.0.8.0`"*, which is far cheaper. **Settle it on one spare before pairing twelve.** |
 | ❌ Position feedback / presets / home | Not implemented. **No way to restore a framing in software.** |
 | ❌ Motion events | [Structurally impossible over ONVIF](docs/ai-and-events.md) — though a **`tMotDet` thread runs on the device** |
-| ❌ AI detection / auto-tracking | Exists in hardware, [reachable only over the vendor P2P channel](docs/ai-and-events.md#where-the-features-actually-live) |
+| ❌ AI detection / auto-tracking | Exists in hardware, [reachable only over the vendor P2P channel](docs/ai-and-events.md#where-the-features-actually-live). Control via `AiDetect` (814/812), `MotionTrack` (32800/32802) — [full command table](docs/imaging-controls.md#control-command-surface-from-the-decompiled-app--p2pcam-strings) |
 | ❌ Reboot | ONVIF `SystemReboot` is a **no-op** — but a `tReboot` thread exists, so it is a wiring gap, not a missing capability |
 | ✅ **Root shell** | 🔑 **[SD card, one boot, no soldering](docs/root-access.md)** — the firmware execs `/mnt/debug_cmd.sh` as **uid=0** at boot. Linux 3.18.31, ARMv7 Cortex-A7, BusyBox 1.33 |
 | ❌ Authentication | On anything. See [security.md](docs/security.md) |
@@ -902,6 +904,7 @@ method in [docs/root-access.md](docs/root-access.md).
 | **RAM** | **61,968 kB total** (~60.5 MiB usable of a 64 MB part). ~1.6 MB free at rest |
 | **Flash** | **8 MB NOR**, 64 KB erase blocks, 6 MTD partitions |
 | Removable storage | **microSD** — `mmcblk0`, and the camera records video to it |
+| **Sensor** | **SC1346** (1 MP, Sony) — [confirmed on 57.x Augentix](docs/imaging-controls.md). ⚠️ Dual-sensor boards exist (`setMiPiSwitchChannel`), but only one slot is populated on these units |
 | Kernel | **Linux 3.18.31** (built 2024-02-28) |
 | Userland | **BusyBox v1.33.0** |
 | MAC address | burned into **eFuse** (`efuse_macaddr` at boot) — so the *real* MAC is per-unit hardware |
