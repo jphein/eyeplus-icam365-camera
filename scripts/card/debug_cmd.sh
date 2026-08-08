@@ -250,9 +250,18 @@ if [ -f "$CARD/SSH" ] && [ -f "$CARD/dropbearmulti" ]; then
     #  4. dropbear 2016.74 predates ed25519 USER keys. Put an ssh-rsa key in
     #     authorized_keys, and connect with -o PubkeyAcceptedAlgorithms=+ssh-rsa
     #     (modern OpenSSH disables SHA-1 RSA signatures by default).
+    #  5. THE HOME DIRECTORY ITSELF must not be group/world-writable, not just
+    #     .ssh and authorized_keys. Everything copied off the card inherits VFAT
+    #     permissions, which have no mode bits at all — so it all lands 0777, and
+    #     dropbear silently refuses pubkey auth on a world-writable $HOME.
+    #     Measured on a live camera: /root was drwxrwxrwx with a correct key in
+    #     place, and every login failed with "Permission denied (publickey)" —
+    #     which reads as WRONG KEY, not as bad permissions. The real reason was
+    #     only visible by running dropbear with -E -F and reading its own log.
     if [ -f "$CARD/authorized_keys" ]; then
         mkdir -p $RW/root/.ssh 2>/dev/null
         cp "$CARD/authorized_keys" $RW/root/.ssh/authorized_keys 2>/dev/null
+        chmod 700 $RW/root 2>/dev/null
         chmod 700 $RW/root/.ssh 2>/dev/null
         chmod 600 $RW/root/.ssh/authorized_keys 2>/dev/null
         log "ssh: authorized_keys -> $RW/root/.ssh/"
