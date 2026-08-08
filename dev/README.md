@@ -77,7 +77,37 @@ HAVE  dd  awk  sed  ash  sh
 
 **So there is no network fetch and no binary decoder on the device.** A base64 blob transfers
 over the telnet pty intact (verified: 7064 bytes, uncorrupted) and then **there is nothing to
-decode it with.** That is why the SD card is the transport.
+decode it with.**
+
+### ✅ SUPERSEDED — SSH is now the transport (2026-08-07)
+
+The paragraph above was **true when written and its condition has since expired**: it described a
+device with no shell daemon. Dropbear now runs on `:2222` on all five units, and it carries bytes
+exactly:
+
+```sh
+cat build/icamagent | ssh -p 2222 -o PubkeyAcceptedKeyTypes=+ssh-rsa root@<cam> \
+    'cat > /tmp/icamagent && chmod +x /tmp/icamagent'
+```
+
+**[M]** 187 728 bytes, md5 `0cff…023a` identical on both ends. Turnaround is seconds instead of a
+physical card swap.
+
+> ⚠️ **This is a superseded fact, not a retracted one** — the distinction this repo already draws
+> between *false* and *unproven*, one step further out. The old claim correctly described the old
+> state, so do not delete it: someone re-flashing a unit lands back in exactly that world, and the
+> card route is what gets them out.
+
+**The card is still required for one thing SSH cannot do: surviving a reboot.** `/tmp` is tmpfs,
+so an SSH-pushed binary is gone on power-cycle. Persistence still comes from the card hook.
+
+🔴 **Two BusyBox applets that are missing here and bite during deployment** — both discovered by
+running them, which is the only reliable test:
+
+| missing | consequence |
+|---|---|
+| `setsid` | the obvious detach idiom fails, **killing the agent you just replaced**. Use `nohup`, which IS present. |
+| `cut` | `md5sum … \| cut -f1` silently yields an empty string, and an empty-vs-empty comparison **passes**. Compare the raw line, or `awk` it on the *sending* side. |
 
 ### The card route
 
