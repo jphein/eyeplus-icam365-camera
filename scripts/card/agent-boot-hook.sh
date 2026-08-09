@@ -57,26 +57,32 @@
 #    tries both paths rather than assuming one.
 
 # ---------------------------------------------------------------------------
-# BLOCK 1 — icamagent auto-start from the SD card (survives reboot)
+# BLOCK 1 — icamagent auto-start + watchdog from the SD card
 # ---------------------------------------------------------------------------
-# --- icamagent auto-start from SD card (survives reboot) --- remove this block to revert
+# 🔴 SUPERVISOR, not a one-shot. The first version started icamagent ONCE at boot
+# and exited. But icamagent is OOM/janitor-killed under load (~6 on one core), and
+# a bare process has no supervisor — so a mid-run death left the camera "dead" for
+# HOURS with every vendor service fine (2026-08-09). This block now loops forever:
+# it is both the boot starter AND the crash watchdog, respawning icamagent from the
+# card copy within <=30s whenever it is not running. Backgrounded (`&`) so it never
+# stalls boot; if the card is absent it just keeps checking, harmlessly.
+# --- icamagent auto-start + watchdog from SD card (survives reboot AND crash) --- remove this block to revert
 (
-  n=0
-  while [ $n -lt 120 ]; do
+  while true; do
     for c in /mnt/mmc01/0/agent /mnt/agent; do
       if [ -f "$c/icamagent" ]; then
         if ! pidof icamagent >/dev/null 2>&1; then
           cp "$c/icamagent" /tmp/icamagent 2>/dev/null
           chmod +x /tmp/icamagent 2>/dev/null
           nohup /tmp/icamagent -w 8088 </dev/null >/tmp/icamagent.log 2>&1 &
+          echo "$(date): (re)started icamagent" >> /tmp/agent-watchdog.log
         fi
-        exit 0
       fi
     done
-    n=$((n + 1)); sleep 5
+    sleep 30
   done
 ) &
-# --- end icamagent auto-start ---
+# --- end icamagent auto-start + watchdog ---
 
 # ---------------------------------------------------------------------------
 # BLOCK 2 — SD recording janitor (keep the card clear of vendor motion clips)
