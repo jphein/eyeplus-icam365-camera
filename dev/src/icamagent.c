@@ -199,6 +199,8 @@ static void mtd_cb(const char *name, void *ctx)
     }
 }
 
+static long slurp_field(const char *path, const char *key); /* defined below */
+
 static void discover(void)
 {
     struct utsname u;
@@ -240,6 +242,18 @@ static void discover(void)
     tot = meminfo_kb("MemTotal:"); avail = meminfo_kb("MemAvailable:");
     addf("mem.total_kb", "/proc/meminfo", "%ld", tot);
     addf("mem.available_kb", "/proc/meminfo — 🔴 this, not RAM, is rarely the limit; /home is", "%ld", avail);
+    /* The agent's OWN resident memory. Read natively from /proc/self/status — no
+     * awk/sed subshell fork — which satisfies BOTH self proposals at once:
+     * opt-agent-rss-baseline (report agent_rss_kb) and opt-agent-sed-filter (drop
+     * the awk pipeline; native C beats both awk and sed). discover() re-runs per
+     * request, so this is live: a rising value across cycles flags a parsing leak. */
+    {
+        long rss = slurp_field("/proc/self/status", "VmRSS:");
+        if (rss > 0)
+            addf("agent.rss_kb", "/proc/self/status VmRSS — the agent's own resident "
+                 "memory, read natively (no awk/sed fork); watch across cycles for leaks",
+                 "%ld", rss);
+    }
     if (sysinfo(&si) == 0) addf("uptime_s", "sysinfo(2)", "%ld", si.uptime);
     if (slurp("/proc/loadavg", b, sizeof b) == 0) { firstline(b); add("loadavg", b, "/proc/loadavg — ⚠️ on ONE core"); }
 
