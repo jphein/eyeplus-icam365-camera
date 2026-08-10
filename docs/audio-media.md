@@ -110,13 +110,194 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > clip.** A floor of 1.43 s is correct *for the 0.170 s ack clip* and for nothing else; justify it
 > as *"the measured total for this clip"*, never as *"the fixed overhead."*
 >
-> ### ✅ The experiment that closes it — and one addition
+> ### ✅ The experiment that closes it — three requirements, each found the hard way
 >
-> **3–4 clip lengths, same client, same network path, no mixing.** ⚠️ **And measure the FAILURE case
-> in that same series**, because the failure band (1.17–1.30 s) was itself taken from a *different*
-> vantage than the 1.43 s success — so **the success-vs-failure margin below is currently a
-> cross-vantage comparison too.** One clean series from one vantage settles the split, the floor and
-> the margin together; anything less leaves one of the three resting on a mixed pair.
+> | # | Requirement | Why, and what it cost to learn |
+> |---|---|---|
+> | 1 | **One vantage** — same client, same network path | A fit across two paths is not a fit. Cost: the withdrawn `1.16 + 1.61×d` |
+> | 2 | **Include the FAILURE case in the same series** | The failure band was taken from a *different* vantage than the success total, so **the margin is a cross-vantage comparison too** |
+> | 3 | **Clip lengths that SPAN widely** — e.g. 0.2 / 1 / 3 / 6 s | Slope error ≈ **2 × noise ÷ span**, demonstrated from both ends below |
+>
+> 🔴 **Miss any one and the result is another artifact — and one of each kind has already been
+> produced.** Same vantage without span gives a slope you cannot trust; span without the failure
+> case leaves the margin mixed; either without one vantage gives nothing at all.
+>
+> **Requirement 3, shown from both directions** — using the **pooled** `sd = 0.282`, not the
+> discredited 0.059 (see the variance section below):
+>
+> | span | slope, 2σ | |
+> |---|---|---|
+> | 0.286 s, 2 single points | **± 2.79 → [−1.42, 4.15]** | 🔴 **includes negative slopes** — the data cannot even establish that longer clips take longer |
+> | 1.24 s, ×8 + ×2 clusters | **± 0.36 → [1.21, 1.93]** | usable |
+>
+> 🔑 **An order of magnitude between them**, and the bad one is not merely imprecise — **it is
+> consistent with the opposite of the truth.**
+>
+> ⚠️ **Replication is not span.** The ×8 set pins the *noise* and says **nothing about linearity** —
+> it has only **two distinct clip lengths**. Requirement 3 survives its own demonstration.
+>
+> ⚠️ **An earlier draft printed `[1.52, 1.61]` here**, computed from `sd = 0.059` — a figure this
+> same page retires forty lines further down. **The document disproved its own table.** 🔑 **When a
+> shared input is discredited, find every consumer of it**; a number does not stop being wrong
+> because it lives in a different section from its retraction.
+>
+> 🔴 **And "grep for the value" is not enough — that is the same mistake one level up.** A second
+> consumer survived exactly that sweep, because it referred to the discredited number **by name
+> rather than by value**: *"within one standard deviation of the replicated cluster."* **No search
+> for `0.059` could ever have matched it.**
+>
+> 🔑 **Consumers reference an input by value, by name, or by implication — and a literal search finds
+> only the first.** This is the day's recurring shape in its purest form: **the check was aimed at
+> the form that was anticipated, not at the information.** Same as a scrub that replaced an address
+> while the octet survived inside an identifier; same as `which` reporting success for a dangling
+> symlink. ✅ **Search for the value *and* the phrase, and prefer naming the input once so there is
+> a single place to change.**
+
+> ### ✅ The best current numbers — and the experiment had been running all along
+>
+> 🔑 **The media player logs `media_duration` and elapsed on every play**, so a same-vantage series
+> already existed in recorder history. **No rig was needed for the data we spent hours designing a
+> rig to collect.** ✅ **Check for telemetry you are already emitting before designing an
+> experiment.**
+>
+> | set | fit | floor |
+> |---|---|---|
+> | 10 pairs, 2 distinct lengths, span 1.24 s | `≈ 1.19 + 1.57 × d` | **1.19 s** |
+> | pooled, **4 distinct lengths**, span 1.93 s | `≈ 1.16 + 1.605 × d` | **1.16 s** |
+>
+> Pooled residuals: −0.005, −0.007, +0.065, −0.052 — **all well inside the pooled `sd = 0.282`.**
+> **[M]** measurements, **[I]** the fit.
+>
+> ✅ **The two vantages turn out to be commensurable — tested without circularity.** Fitting the
+> HA-side points **only** (`1.178 + 1.596 × d`) and then predicting the *excluded* on-camera point
+> gives a residual of **−0.020 s**. ~20 ms, the same order as the measured path difference.
+> ⚠️ **The obvious version of this test is circular** — quoting the residual from a pooled fit that
+> *includes* the point being tested, which pulls the line toward it. **Hold the point out.**
+> 🔑 **So the cross-vantage objection was right in principle and immaterial in practice.** Both are
+> worth saying: the method was unsound *and* the number it produced was fine.
+>
+> 🔴 **Overlap: unresolved, leaning yes.** Floor **1.16–1.19 s** against a failure band of
+> **1.17–1.30 s** overlaps at short clips — **if the failure band shares that vantage. Its
+> provenance is [?] and it is now the entire question.** Not asserted here; one answer settles it.
+>
+> ⚠️ **Everything above ~2.1 s is extrapolation.** A 6 s clip is predicted near 10.8 s with nothing
+> constraining it — which is why the wide-span series still matters even though the span
+> requirement is partly met.
+
+> ### ✅ Where the blind region actually lands — and why the honest type costs nothing
+>
+> The verifier's blind region is real, permanent, and **below everything this system plays:**
+>
+> | | |
+> |---|---|
+> | success enters the failure band | **d ≈ 5 ms** |
+> | success clears the band ceiling | **d ≈ 86 ms** ⇒ 🔴 **blind region is `d < ~86 ms`** |
+>
+> | clip | typical elapsed | margin over the failure ceiling |
+> |---|---|---|
+> | ack chime, 0.170 s | 1.44 s | **+0.13 s** ⚠️ marginal |
+> | shortest vendor clip, 0.78 s | 2.41 s | +1.11 s |
+> | typical spoken reply, 0.864 s | 2.55 s | +1.25 s |
+>
+> 🔴 **Margins are given in SECONDS, not in σ — deliberately.** An earlier draft expressed them as
+> 2.3σ / 19σ / 21σ using the replicated cluster's `sd = 0.059`. **That standard deviation is not
+> trustworthy:** the *same cached clip* has since been observed at **2.55 / 3.51 / 2.58 s**. **[M]**
+>
+> The 3.51 s value is **16σ against `sd = 0.059`** — and **3.1σ against the pooled `sd = 0.282`.**
+> ⚠️ **Quote both, and never the 16σ alone.** *16σ* is the correct way to say **"the old sd is
+> wrong"**; it is **not** a property of the data, and a later reader who repeats it as *"we observed
+> a 16σ outlier"* will have inherited the discredited denominator along with the number. 🔑 **A σ is
+> a ratio — retracting the denominator changes every quantity built on it, including the ones that
+> were used to argue the denominator was wrong.**
+>
+> 🔑 **A σ multiple is only as good as the variance estimate under it, and a tight sd from a small
+> sample is exactly how a heavy tail hides.** The absolute margins survive; the confidence
+> multipliers do not.
+>
+> ### ⚠️ The variance has a DIRECTION, and it flips the sign of "safe" per consumer
+>
+> Every observed excursion is **upward** — the device holds the port *longer* than typical, never
+> shorter. **[M]** That is not neutral:
+>
+> | consumer | effect of an upward excursion |
+> |---|---|
+> | **Did it play?** (success vs failure band) | ✅ **safer** — a slow success moves *further* from the failure band |
+> | **Timeouts, overlap margins, "wait N then speak"** | 🔴 **broken** — the device is still busy long after the predicted time |
+>
+> ✅ **So the tri-state typing survives this and is if anything better supported**: `unknown` below
+> ~86 ms remains right, and everything played here clears the failure band by ≥0.13 s with the
+> variance pushing the safe way. **An honest type is not a tax.**
+>
+> 🔴 **But anything that predicts *when the speaker will be free* is unsafe at any margin** — see
+> [the prompt floor](button-and-push-to-talk.md), where a 38 % swing on identical input broke a
+> fixed window. **The same measurement is reassuring for one consumer and disqualifying for
+> another**, which is the [bound-or-total question](#-the-question-is-not-is-this-number-right--it-is-does-this-consumer-need-a-lower-bound-or-a-total) reappearing on the variance axis rather than the mean.
+>
+> ✅ **And the fix is not a bigger number — it is to stop predicting.** A margin computed from a mean
+> is not *"safe if the model is right"*; it is unsafe regardless, **because the tail is what kills
+> it and the tail is exactly what a mean discards.** Key on **observed completion**.
+
+> ### 💡 A hypothesis with both statistical and binary support: **the tail may BE the overlap**
+>
+> **[I]** If a second `playaudio` **blocks** while the device is held — rather than failing — then
+> the second call's elapsed time absorbs the remainder of the first hold. That single mechanism
+> would explain all three properties of the excursions at once:
+>
+> | observation | explained? |
+> |---|---|
+> | every excursion is **upward**, never downward | ✅ a wait can only add time |
+> | they are **occasional**, not systematic | ✅ only when two plays land close together |
+> | magnitude **~+0.94 s** | ✅ the right order for a leftover hold |
+>
+> 🔑 **And the firmware supports it independently of the statistics:** `p2pcam` contains
+> **`g_playaudio_mSem`** **[S]** — a semaphore around the play path. **A semaphore serialises;
+> it does not reject.** So the *expected* behaviour of a concurrent call is precisely *"block, then
+> run late"* — which is what the tail looks like.
+>
+> ✅ **Cheap test:** check whether the excursions correlate with plays that closely followed another
+> play. **If they do, the failure mode is not a *missing* prompt but a *late* one** — better
+> (nothing is lost) yet still bad (a person speaks into a delay) — **and it means overlap is already
+> happening in production rather than merely being risked.**
+>
+> ⚠️ **Note what this would do to the numbers above.** If some excursions are collisions, they are
+> not samples of *"how long a play takes"* at all, and the pooled `sd = 0.282` is a **mixture of two
+> populations**. The fits would need the contaminated points excluded — **which is `RE-SCOPE, DON'T
+> BIN` again**: the excursions would stop being noise and become *evidence about concurrency*.
+
+> ### ⚠️ A measurement error is not neutral about which mistake it encourages
+>
+> 🔴 **The dangerous artifact here was the narrow-span one.** A 2-point fit over a 0.286 s span put
+> the floor at **1.66 s** and implied a **+0.36 s margin — "no overlap at any clip length."** That
+> conclusion says *the verifier works everywhere*, so it invites **shipping a check that is blind
+> exactly where it was trusted.** The better-founded fits say the opposite.
+>
+> ✅ **Whereas the cross-vantage artifact — floor ~1.16 s, bands overlap — pointed the same way the
+> good data does**, and would have led to the conservative, correct behaviour.
+>
+> 🔑 **So sign the error, don't just flag it.** *"This estimate is unreliable"* is half a warning;
+> the useful half is **which way it fails, and what it would talk you into.** An artifact that
+> argues for caution costs far less than one that argues for confidence — and they are equally
+> "uncertain."
+>
+> ⚠️ **Recorded because the first version of this very paragraph got the sign backwards** — it named
+> the cross-vantage artifact as the dangerous one, which was exactly inverted, and it was caught in
+> review before it was committed. **A warning about direction is itself a claim with a direction.**
+
+> ### 🔑 Two lessons from getting this wrong, which outlast the numbers
+>
+> **1. A caution on the wrong axis reads exactly like diligence — which makes it worse than none.**
+> The threshold *was* hedged: *"don't trust a 0.13 s gap from three samples, collect more."* That
+> guards the **statistical** axis. The error was **systematic** — two measurement paths mixed — and
+> **more samples would never have touched it.** 🔴 A visible caution on the wrong axis buys false
+> confidence *and* looks like rigour to the next reader. **When hedging, name which axis the hedge
+> covers, so the uncovered one stays visible.**
+>
+> **2. The verification flag was never a boolean-shaped quantity.** Returning `unknown` where the
+> bands are too close is not a workaround for an untuned threshold — **it is the correct *type* for
+> an instrument that has a blind region.** Once the type is right, `unknown` in that region is
+> **permanent and correct**, not provisional; and no amount of calibration is owed. 🔑 **Choosing
+> the wrong type turns a known limitation into a bug that can never be closed** — someone will keep
+> trying to tune a threshold into a region where no threshold exists.
 >
 > ### 🔴 CORRECTED 2026-08-10 — the asymmetry is real, and it implies a **floor**, not a ratio
 >
