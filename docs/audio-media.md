@@ -84,23 +84,39 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > | 0.170 s | 1.43 s | **1.26 s** |
 > | 2.088 s | 4.51 s | **2.42 s** |
 >
-> They differ by **1.16 s**, so the overhead is **not** purely fixed — and it is not purely
-> proportional either. Two-point fit: **`total ≈ 1.16 + 1.61 × duration`**. **[I]**
+> They differ by **1.16 s**, so **the overhead is not purely fixed** — and a two-point fit gives
+> `total ≈ 1.16 + 1.61 × duration`.
 >
-> 🔴 **So the success floor is ~1.16 s, not 1.43 s.** The 1.43 s figure is the floor *plus* 0.17 s of
-> clip. Anything that treats a measured total from one clip length as "the fixed overhead" is
-> **reading a point off a line and calling it the intercept.**
+> ### ⚠️ …but that fit is NOT publishable, and the reason is the same error one level up
 >
-> ⚠️ **Two caveats, both load-bearing:**
-> 1. **The two points may not be commensurable** — if one was measured on-device and the other
->    off-box over HTTP, the fixed terms differ and the slope is meaningless. **Check how each was
->    taken before trusting it.**
-> 2. **`b ≈ 1.61` is unexplained.** Playback at 1.6× realtime is not obviously physical; it could be
->    per-sample overhead, or a duration computed on the wrong sample format. **Treat the slope as
->    suspicious.** The robust claim is only the contradiction: **no single-clip overhead figure is
->    safe.**
+> **The two points were taken from different vantage points** — the 1.43 s **on-camera** via
+> `httpclt` to `127.0.0.1`, the 4.51 s from **Home Assistant across the LAN** via Python. **A fit
+> across two measurement paths is not a fit.** **[M]** on provenance.
 >
-> ✅ **One clip at ~6 s settles it.** Still the cheapest open measurement here.
+> ✅ **The contradiction survives that objection**, which is what matters: LAN RTT is ~2 ms and the
+> client overhead ~10 ms — **tens of milliseconds against a 1.16 s discrepancy.** The vantage point
+> cannot explain it.
+>
+> 🔴 **So this is what is actually established, and it is less than a formula:**
+>
+> | | |
+> |---|---|
+> | ✅ **[M]** | **1.43 s is the measured total for a 0.170 s clip, on-device** |
+> | ✅ **[M]** | **4.51 s is the measured total for a 2.088 s clip, from HA** |
+> | 🔴 **established** | **The two implied "fixed overhead" figures contradict** — so **no single-clip figure is safe**, and **1.43 s is a total-for-that-clip, not a floor** |
+> | **[?]** | **The fixed/variable split is UNRESOLVED.** `b ≈ 1.61` — playback at 1.6× realtime — is not obviously physical and is **not** being published as a slope |
+>
+> 🔑 **A right number resting on a wrong reason is the thing that breaks when someone changes the
+> clip.** A floor of 1.43 s is correct *for the 0.170 s ack clip* and for nothing else; justify it
+> as *"the measured total for this clip"*, never as *"the fixed overhead."*
+>
+> ### ✅ The experiment that closes it — and one addition
+>
+> **3–4 clip lengths, same client, same network path, no mixing.** ⚠️ **And measure the FAILURE case
+> in that same series**, because the failure band (1.17–1.30 s) was itself taken from a *different*
+> vantage than the 1.43 s success — so **the success-vs-failure margin below is currently a
+> cross-vantage comparison too.** One clean series from one vantage settles the split, the floor and
+> the margin together; anything less leaves one of the three resting on a mixed pair.
 >
 > ### 🔴 CORRECTED 2026-08-10 — the asymmetry is real, and it implies a **floor**, not a ratio
 >
@@ -139,8 +155,15 @@ too** and answers the same request from off-box, unauthenticated — that is how
 >
 > ### 🔴 UPDATED with the second data point — the bands **overlap**, and no floor fixes that
 >
-> With `total ≈ 1.16 + 1.61 × duration` (see above), the **success floor is ~1.16 s** and the
-> **failure band is 1.17–1.30 s.** They cross at **≈ 0.089 s**:
+> ⚠️ **Softened 2026-08-10 with the fit it rested on.** The numbers below come from
+> `total ≈ 1.16 + 1.61 × duration`, which is [not publishable as a
+> fit](#-but-that-fit-is-not-publishable-and-the-reason-is-the-same-error-one-level-up) — so treat
+> the table as **[I] illustrative of the shape**, not as measured values. **What survives
+> independently is the shape itself**: the failure time does not scale, a success does, so **the
+> margin shrinks as the clip shortens and vanishes somewhere.** Where it vanishes is unmeasured.
+>
+> With that fit, the **success floor would be ~1.16 s** against a **failure band of 1.17–1.30 s**,
+> crossing at **≈ 0.089 s**:
 >
 > | clip | predicted success | margin over the failure ceiling |
 > |---|---|---|
@@ -149,8 +172,12 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > | 0.5 s | 1.96 s | +0.66 s |
 > | 1.0 s | 2.76 s | +1.46 s |
 >
-> 🔑 **Below ~90 ms no threshold exists that could work**, and just above it the margin equals the
-> noise. **This is not a threshold needing tuning — it is a region where the instrument has no
+> 🔑 **There is a clip length below which no threshold can work** — where a success finishes faster
+> than a failure — and just above it the margin equals the noise. **[I]** on the exact boundary
+> (~90 ms is from the unpublishable fit); **[M]** on the qualitative claim, because the 0.17 s
+> margin of **+0.13 s equals the failure band's own spread**, measured.
+>
+> **This is not a threshold needing tuning — it is a region where the instrument has no
 > resolution.** More failure samples cannot rescue a clip that is too short; only a longer clip can.
 >
 > ✅ **So the rule has two parts:** a **duration-dependent** threshold, **and a minimum clip length
