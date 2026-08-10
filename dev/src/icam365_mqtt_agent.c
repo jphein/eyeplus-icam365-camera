@@ -71,6 +71,7 @@
 #include <sys/time.h>
 #include <poll.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 /* 🔑 THE MAC IS READ FROM THE DEVICE, NOT COMPILED IN — for two reasons.
  *
@@ -134,6 +135,11 @@ typedef char ceiling_assert[(GAIN_CEILING <= GAIN_HARD_MAX) ? 1 : -1];
                              * after. Change either number and recompute the
                              * product before believing it.                    */
 #define KEEPALIVE      60
+
+/* Local reject threshold, mirroring HA's guard. The agent measures the duration,
+ * so it can give the feedback immediately instead of waiting for a round trip that
+ * produces nothing visible. */
+#define HOLD_REJECT_MS 800
 
 static volatile int running = 1;
 static void on_sig(int s) { (void)s; running = 0; }
@@ -226,6 +232,9 @@ static void sleep_s(int secs)
         sleep((unsigned)(end - now));
     }
 }
+
+#define ACK_CLIP   "/tmp/ha-tts/ack.wav"
+#define NOPE_CLIP  "/tmp/ha-tts/nope.wav"
 
 static char T_STATUS[128], T_BUTTON[128], T_GAIN[128], T_GAIN_SET[128];
 static char T_CAP[128], T_PLAY_SET[128], T_PLAY_RES[128], T_DISCOVERY[160];
@@ -394,6 +403,52 @@ static int gain_apply(int want, int *was_clamped)
      * what the DEVICE says, or a non-optimistic `number` will sit at a value the
      * hardware never adopted. */
     return gain_read();
+}
+
+/* Fire a clip WITHOUT waiting for it.
+ *
+ * 🔴 THIS IS A BUG FIX, NOT AN OPTIMISATION, and it was diagnosed by
+ *    lucid-audio-re from the HA side. The ack used to go through system(), which
+ *    BLOCKS — and `playaudio` blocks for longer than the clip: measured 1 s of
+ *    blocking for a 0.170 s beep, and 4.12 s for a 1.802 s clip elsewhere.
+ *
+ *    Because the ack fired on the PRESS edge and blocked, the poll loop could not
+ *    observe the RELEASE edge until the beep finished. So `duration_ms` was
+ *    measuring THE BEEP, not the button — which is why every press reported a
+ *    suspiciously round ~2000 ms, and why my synthetic-pin tests reported ~2000 ms
+ *    no matter how long I made the synthetic press. Two separate investigations
+ *    (a "broken clock", a "slow stub") were chasing this one blocking call.
+ *
+ * 🔑 The irony is the instructive part: moving the publish to the release edge was
+ *    supposed to DECOUPLE the ack from the measurement so correctness came for
+ *    free. A blocking ack is not decoupled at all — it contaminated the very
+ *    measurement it was meant to be independent of. "Decoupled" has to include
+ *    time, not just ordering.
+ *
+ * Double-fork so the grandchild is reparented to init and reaped there: no zombie,
+ * and no wait() anywhere on the hot path.
+ */
+static void play_async(const char *path)
+{
+    pid_t a = fork();
+    if (a < 0)
+        return;
+    if (a == 0) {
+        if (fork() == 0) {
+            char url[256];
+            snprintf(url, sizeof url,
+                     "http://127.0.0.1:8001/playaudio?file=%s", path);
+            int dn = open("/dev/null", O_WRONLY);
+            if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); }
+            /* 🔴 `get`, never `get2` — get2 writes its download to ota.bin, which is
+             * firmware-shaped territory. And the verb is a literal here so nothing
+             * can substitute a destructive one. */
+            execl("/bin/httpclt", "httpclt", "get", url, (char *)0);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    waitpid(a, 0, 0);          /* reaps the intermediate immediately */
 }
 
 static int read_pin(int pin)
@@ -663,9 +718,7 @@ int main(int argc, char **argv)
                          * HOLDS, and a hold is the factory-reset risk on this pin.
                          */
                         press_start_ms = now_ms();
-                        system("httpclt get "
-                               "'http://127.0.0.1:8001/playaudio?file=/tmp/ha-tts/ack.wav'"
-                               " >/dev/null 2>&1");
+                        play_async(ACK_CLIP);      /* non-blocking; see play_async */
                         fprintf(stderr, "press (ack fired)\n");
                     } else if (last == 0 && cand == 1) {
                         /* 🔑 PUBLISH ON RELEASE, WITH THE MEASURED DURATION.
@@ -700,6 +753,26 @@ int main(int argc, char **argv)
                         snprintf(msg, sizeof msg,
                                  "{\"event_type\":\"press\",\"duration_ms\":%ld}",
                                  dur);
+                        /* 🔊 TEACH THE GESTURE. A rejected press was previously
+                         * SILENT — beep, then nothing, which is indistinguishable
+                         * from a broken system and gives the user no way to learn
+                         * the difference. Worse, it invites holding LONGER, and a
+                         * long hold on this pin is the factory-reset gesture. So
+                         * the reject gets its own voice: descending two-tone,
+                         * clearly distinct from the rising ack, soft and short.
+                         *
+                         * Fired locally on the agent's own measurement rather than
+                         * waiting for HA — the feedback has to be immediate to
+                         * teach anything, and HA's rejection produces nothing
+                         * audible by construction.
+                         *
+                         * Only on this branch. A valid tap never hears it. */
+                        if (dur >= HOLD_REJECT_MS) {
+                            play_async(NOPE_CLIP);
+                            fprintf(stderr, "HELD %ld ms — rejected locally, "
+                                            "nope clip played (tap, do not hold)\n",
+                                    dur);
+                        }
                         mqtt_publish(fd, T_BUTTON, msg, 1, 0);  /* never retained */
                         fprintf(stderr, "TAP published (duration_ms=%ld)\n", dur);
                     }
