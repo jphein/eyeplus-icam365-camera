@@ -1483,6 +1483,21 @@ disposal still fail* — and it was proposed by someone citing that same rule el
 large and consistent, you have found **a convention, not a defect** — and the decision is a policy
 one, made once on the full inventory, not an edit made where you happened to be looking.
 
+> ### ⚠️ But the count does not tell you *what* to do — only that the decision isn't local
+>
+> Two people ran the identical count over the identical corpus and drew **opposite, and both
+> correct, conclusions:**
+>
+> | asking about | count of 33 means | so the action is |
+> |---|---|---|
+> | **the corpus** | this is an established convention | 🔵 **a policy decision** — in or out, once, on the full inventory |
+> | **the detector** | a form it never matched | 🔴 **a rule gap** — the bare form is the one that survives a scrub |
+>
+> 🔑 **Same number, same files, different object under examination.** The count is a signal about
+> **scope**, not a verdict about **action** — so having counted, the next question is *"what am I
+> asking about?"*, and a reader who takes *"count first"* as *"the count decides"* will
+> confidently do one of these two things while the other stays undone.
+
 ⚠️ **Note this is the same instrument in both roles.** The whole-corpus check found the string *and*
 established that it was conventional. **Two differently-scoped views produced two wrong conclusions;
 one unscoped view corrected both.**
