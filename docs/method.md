@@ -1430,6 +1430,30 @@ someone else and not in themselves.** That is why this is a checklist and not a 
 > **The problem was never using someone else's numbers. It was not asking where they came from**,
 > which gate 1 already covers.
 
+> ## 🔑 The through-line: **a different reader, or a different mechanism. Attention is not a third option.**
+>
+> Across **fifteen findings** in one session, on two files, by three people — **every catch came
+> from one of exactly two sources:**
+>
+> | source | example |
+> |---|---|
+> | **a different reader** | each person found the other's; **none found their own** |
+> | **a different mechanism** | `strings` on a binary · running a scan repo-wide · one `ps` · a regression suite · a deliberate anchor check |
+>
+> 🔴 **Not one came from an author re-reading their own work more carefully.** Not one.
+>
+> ⚠️ **The honest limit on that claim, because it matters:** this is a sample of findings that
+> *surfaced*. A defect caught by re-reading and quietly fixed **never enters the record** — so the
+> evidence is biased against re-reading **by construction**, and the true rate is unknowable.
+>
+> ✅ **It is still actionable, for a reason the bias doesn't touch: you cannot plan around the
+> invisible ones.** A remedy you cannot observe working is not a remedy you can rely on — and of the
+> catches anyone *can* point to, **the split is fifteen to zero.**
+>
+> 🔑 **So "be careful" is retired here as a remedy, with evidence rather than as an aphorism.** Care
+> is what makes you *run* the check and *ask* the second person. **It is the thing that invokes the
+> two mechanisms, not a third mechanism of its own.**
+
 > ✅ **And the reason to run these even when you are confident:** *cheap checks find things they
 > were not looking for.* A scan for one leak found a different, real one; a request to verify a
 > teammate's arithmetic exposed an error in the requester's own. **Most of a check's value is not in
