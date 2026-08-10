@@ -69,12 +69,32 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > [seventh confirmation](../README.md) of this repo's central rule, and by far the cheapest to
 > reproduce.
 >
-> ⚠️ **One caveat on the overhead figure, so nobody builds a brittle assertion on it.** The real
-> clip took **4.51 s for 2.088 s of audio — a 2.42 s gap, or 2.16×.** That is **one data point**,
-> and it cannot separate *fixed* overhead (amp enable + decoder spin-up, which would stay ~2.4 s on
-> a 10 s clip) from *proportional* overhead (which would make it ~22 s). **Assert a lower bound
-> — "elapsed must exceed the clip duration" — rather than a predicted total**, until a second clip
-> length settles the model.
+> ⚠️ **One caveat on the overhead figure, so nobody builds a brittle check on it.** The real clip
+> took **4.51 s for 2.088 s of audio — a 2.42 s gap, or 2.16×.** That is **one data point**, and it
+> cannot separate *fixed* overhead (amp enable + decoder spin-up, which would stay ~2.4 s on a 10 s
+> clip) from *proportional* overhead (which would make it ~22 s).
+>
+> ✅ **What makes a threshold safe rather than lucky:** the *failure* path returns in **~1.2 s and
+> does not scale**, because a file that never reaches the decoder has no duration to block on. The
+> real path scales with the clip. So **a fraction-of-duration lower bound separates them under
+> either overhead model** — e.g. `elapsed > max(0.3, duration × 0.5)`. **[M]/[I]**
+>
+> ### 🔑 The question is not "is this number right" — it is **"does this consumer need a lower bound or a total?"**
+>
+> This is the generalisable lesson and it was learned the expensive way. When this caveat was first
+> written it warned against building a brittle **assertion** on the one data point. The assertion
+> was already a lower bound and was fine. **The bug was in the *timeout*** — `duration + 8`, which
+> is a *total-predictor* — so under the proportional model **any clip beyond ~7 s would be reported
+> FAILED while the audio was still playing.** And since the natural response to a failed play is a
+> retry, **the real-world symptom is the camera saying it twice.**
+>
+> 🔴 **Same measurement, two consumers, only one of them safe.** A timeout does not look like an
+> assertion, which is exactly why it escaped a review aimed at assertions. **Classify every consumer
+> of a one-point measurement as *bound* or *total*, and write which one it is next to the number.**
+> Fixed to `3 × duration + 10`, which covers both models.
+>
+> **One 6–10 s clip closes this** — it settles fixed-vs-proportional *and* supplies the second point
+> the [`Gain(Out)` grading question](#-still-open) needs. Cheapest open measurement on this page.
 
 > ### ⚠️ Recorded honestly: this repo has been wrong about "the speaker made a sound" twice
 >
