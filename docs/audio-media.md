@@ -44,6 +44,38 @@ cgi_cmd 'playaudio?file=/tmp/VOICE/alarm.wav' &
 too** and answers the same request from off-box, unauthenticated — that is how this was confirmed.
 **[M]**
 
+> ## 🔴 `alarm.wav` IS A SIREN. Do not use the factory example as a test clip.
+>
+> The vendor's own line above names `/tmp/VOICE/alarm.wav`, and it is **the loudest thing on the
+> device** — a literal siren, confirmed by ear. **[M]** It reads like a harmless format datum in a
+> factory script; it is not. **Copying that line to "just check the endpoint works" fires an alarm
+> siren**, possibly from a camera mounted outdoors, at whatever hour you are debugging.
+>
+> ✅ **Test with a clip you rendered yourself, at a known level.** If you must use a vendor clip,
+> `Reset.wav` is speech.
+
+> ## 🪤 A `200` here does NOT mean it played — assert on **elapsed time**
+>
+> **`playaudio` returns `200` / `OK` for a file that does not exist.** **[M]**
+>
+> | Request | Response | Elapsed |
+> |---|---|---|
+> | `?file=/tmp/<dir>/definitely-not-real.wav` | `200`, body `OK` | **1.17 s** |
+> | `?file=<a real 2.088 s clip>` | `200`, body `OK` | **4.51 s** |
+>
+> 🔑 **The status code cannot tell these apart. The clock can.** `playaudio` blocks while the clip
+> decodes, so **a call that returns too fast never reached the decoder.** Anything automating this
+> must assert on *elapsed vs expected duration*, never on the response body — which is the
+> [seventh confirmation](../README.md) of this repo's central rule, and by far the cheapest to
+> reproduce.
+>
+> ⚠️ **One caveat on the overhead figure, so nobody builds a brittle assertion on it.** The real
+> clip took **4.51 s for 2.088 s of audio — a 2.42 s gap, or 2.16×.** That is **one data point**,
+> and it cannot separate *fixed* overhead (amp enable + decoder spin-up, which would stay ~2.4 s on
+> a 10 s clip) from *proportional* overhead (which would make it ~22 s). **Assert a lower bound
+> — "elapsed must exceed the clip duration" — rather than a predicted total**, until a second clip
+> length settles the model.
+
 > ### ⚠️ Recorded honestly: this repo has been wrong about "the speaker made a sound" twice
 >
 > Two earlier confirmations of audio-out were withdrawn — see the README's audio section. The
@@ -230,11 +262,17 @@ idiom**, the same shape as the `hwcfg.ini` / `image.ini` / `ptz.cfg` patch paths
 > costs no flash wear. ⚠️ tmpfs shares RAM with the running system, **so any cache there needs a
 > size cap** — an unbounded TTS cache on a 64 MB device is a slow memory leak.
 
-⚠️ **Do not assume `/tmp/VOICE/alarm.wav` exists.** The factory script's example path names a clip
-that is **not in this unit's `VOICE.tgz`** (11 clips: `AddSuccess`, `ConnectFail`, `NoId`,
-`PasswordError`, `Reset`, `RouterConnect`, `ServerConnect`, `UpgradeSuccess`, `WaitWifiConfig`,
-`WiredAdd`, `WiredConnect` — no `alarm.wav`). `p2pcam` references many more clip names than any
-one unit ships. **List `/tmp/VOICE/` on the actual camera before hardcoding a path.** **[M]**
+### 🔴 The clip set differs per unit — two units, two disjoint answers
+
+| Unit | What is actually there |
+|---|---|
+| Archived dump, `VOICE.tgz` **[S]** | **11 clips** — `AddSuccess`, `ConnectFail`, `NoId`, `PasswordError`, `Reset`, `RouterConnect`, `ServerConnect`, `UpgradeSuccess`, `WaitWifiConfig`, `WiredAdd`, `WiredConnect`. ⚠️ **no `alarm.wav`** |
+| Live unit, `/tmp/VOICE/` **[M]** | **exactly 2** — `Reset.wav` and 🔴 **`alarm.wav`** (the siren). The 11 above are **not** extracted here |
+
+🔑 **The two sets barely overlap, and the vendor's own example path exists on one and not the other.**
+`p2pcam` references far more clip names than any unit ships. **Always `ls /tmp/VOICE/` on the actual
+camera before hardcoding a path** — and note that the one clip most likely to be present is the one
+you least want to fire. See the siren warning above.
 
 ---
 
@@ -316,8 +354,39 @@ today and not scheduled for removal by the client.
 | **The control** | `Gain(Out)`, **range 0–73, 1 dB per step**, observed at **42** |
 | **How to see it** | `LD_LIBRARY_PATH=/tmp amixer scontents` — **9 simple controls** appear |
 | **Who drives it** | `p2pcam`, via `snd_mixer_selem_set_playback_volume_all`, using the same `/tmp` lib (confirmed in `/proc/<pid>/maps`) |
-| **When** | **Applied once at `p2pcam` start. It is NOT re-read live** |
-| **HTTP verb?** | ❌ **None.** There is no volume endpoint on `:8001` |
+| **When** | `hwcfg.ini`'s value is applied **once at `p2pcam` start** — but see below: **`p2pcam` does not re-apply it at playback**, so a live change sticks |
+| **The scale** | 🔑 **exact and linear: `value = dB + 25`.** So `0` = **−25 dB**, `42` = **+17 dB**, `73` = **+48 dB**. 74 steps of 1 dB **[M]** |
+| **HTTP verb?** | ❌ **None.** There is no volume endpoint on `:8001` — ⚠️ *"no live volume"* is therefore wrong; **"no live volume over HTTP"** is right |
+
+### ✅ It IS a live control — measured, and it survives a play
+
+```sh
+LD_LIBRARY_PATH=/tmp amixer -c 0 sset 'Gain(Out)' 8      # 42 -> 8
+```
+
+* Took effect **immediately**, read back `Playback 8 [11%] [-17.00dB]`. **[M]**
+* 🔑 **Still `8` after a real clip decoded** — so `p2pcam` applies its boot-time value at *start*
+  and **does not re-apply it per playback**, even though it owns that mixer element. **[M]**
+* `p2pcam` was **not** restarted (same pid throughout). **[M]**
+
+> **This upgrades an earlier `[I]` on this page to `[M]`, and corrects a conclusion that was too
+> strong.** From *"`hwcfg.ini` is read only at `p2pcam` start"* plus *"no HTTP volume verb"*, the
+> natural inference was **"there is no runtime volume control."** There is — it just isn't reachable
+> over HTTP. 🔑 **Two true premises, one false conclusion**: both premises were about *the paths
+> we had enumerated*, and the mixer was a path nobody had asked about. Same family as the absence
+> claims elsewhere on this page.
+
+**The control ladder, best first:**
+
+| | Control | Live? | Notes |
+|---|---|---|---|
+| 1 | **`amixer` `Gain(Out)`** | ✅ **yes, 74 steps, no restart** | **Use this.** Needs `LD_LIBRARY_PATH=/tmp` |
+| 2 | HA-side file gain | ✅ yes | Unverified here, and [a compressor defeated it on a different platform](#ha-side-amplitude-scaling--now-a-fallback-not-the-plan) |
+| 3 | `voice_volume` in `/bak/hwcfg.ini` | ❌ **boot-only** | The persistence layer — costs a flash write + reboot |
+
+⚠️ **Still unestablished: whether the 74 steps are *audibly* graded**, or distinguishable
+neighbour-to-neighbour. A dB scale that reads linear is not proof the DAC delivers it linearly.
+**Verify by ear before exposing all 74 to a user.**
 
 `voice_volume` / `talk_volume` in `/bak/hwcfg.ini` are the *persisted inputs* to that control, not
 a separate mechanism. **`TCI_CMD_SET_VOLUME` is the cloud/vendor channel, not the mechanism** —
@@ -353,11 +422,10 @@ no mixer would also print.** One `LD_LIBRARY_PATH=/tmp` turns that nothing into 
   and needs the `mountBakRW` remount to edit; the value is only consumed **at `p2pcam` start**, and
   `p2pcam` is boot-time-only — its exit `umount`s `/p2pcam` and runs the **firmware-flash check**.
   So "restart the service" is not available here. **[S]/[M]**
-* ✅ **[I] A live change should not need flash at all.** `Gain(Out)` is a hardware mixer control;
-  setting it directly (`LD_LIBRARY_PATH=/tmp amixer sset 'Gain(Out)' <n>`) ought to take effect
-  immediately and survive until the next boot, since `p2pcam` does not re-read it. **Untested** —
-  but if it holds, an HA volume slider needs **no flash write and no reboot**, only a shell. **That
-  is the experiment worth running before anyone remounts `/bak`.**
+* ✅ **A live change needs no flash at all — CONFIRMED.** `LD_LIBRARY_PATH=/tmp amixer -c 0 sset
+  'Gain(Out)' <n>` takes effect immediately and survives playback. **[M]** **So an HA volume slider
+  needs no flash write, no reboot and no `/bak` remount — only a shell.** ✅ **Nobody needs to
+  remount `/bak` to change the volume**; do that only to change the *boot default*.
 * ⚠️ **The key may be absent entirely.** The archived unit's `/bak/hwcfg.ini` is **nine bytes** —
   `[config]` and nothing else, **no `voice_volume` at all** — so the firmware has a built-in
   default and *absence is not zero*. Anything reading that file to display a volume must handle the
@@ -561,7 +629,8 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 | 1 | `voice_volume` **range and semantics** | **Speaker gain is ALSA `Gain(Out)`, 0–73, 1 dB/step.** `voice_volume` is a persisted *input* to it, not the scale itself **[M]** |
 | 2 | **Live-reload vs reboot** | **Not read live.** `hwcfg.ini` is consumed at `p2pcam` start, and `p2pcam` cannot be restarted in place — so a *persistent* change means a **reboot** **[M]**. ✅ But the mixer itself is very likely settable live with no flash write — see 7 |
 | 3 | Which volume control is **operative** | **The ALSA simple mixer.** `TCI_CMD_SET_VOLUME` is the cloud channel, not the mechanism. The "no simple controls" reading was a **missing-library artifact**, not a device fact **[M]** |
-| 5 | **How to upload a file to `/tmp/VOICE/`** | **SSH — `cat > /tmp/VOICE/<name>.wav`.** In use by the HA integration **[M]**. ⚠️ tmpfs, so it does not survive a reboot. 🔴 The `CTP/1.0` `writefile` surface is **not** this answer and is not to be probed for it |
+| 5 | **How to upload a file to `/tmp/VOICE/`** | **SSH — `cat > /tmp/<dir>/<name>.wav`.** In use by the HA integration **[M]**. ⚠️ tmpfs, so it does not survive a reboot. 🔴 The `CTP/1.0` `writefile` surface is **not** this answer and is not to be probed for it |
+| 7 (old) | Is **`Gain(Out)` settable live**? | ✅ **Yes — measured.** Immediate, and it **survives a playback**; `p2pcam` does not re-apply its boot value per clip. A volume slider needs **no flash write and no reboot** **[M]** |
 
 ### 🟡 Still open
 
@@ -570,7 +639,7 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 | 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? *(needs a playback test)* | HA transcode step |
 | — | *(the `CTP/1.0` `writefile` surface remains **[S]**/unproven — routed as separate **security** work, not an audio task)* | — |
 | 6 | The **`voice_volume` → `Gain(Out)` mapping** — a **one-point fit** (`6` ↔ `42`). *Change it, restart `p2pcam`, read the gain back: a reading of `14` confirms* | a slider driven from `hwcfg.ini` — **not** one driven from `Gain(Out)` |
-| 7 | Is **`Gain(Out)` settable live**, and does it stick until reboot? *(one `amixer sset` answers it)* | whether a volume slider needs flash at all |
+| 7 | Are the 74 `Gain(Out)` steps **audibly graded** / neighbour-distinguishable? *(a dB scale reading linear is not proof the DAC delivers it linearly)* | how many rungs to expose in a UI |
 | 8 | What does **`talk_volume`** drive? Unmapped; plausibly one of the other 8 simple controls | two-way-talk level |
 | 9 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
 | 10 | Are the other 39 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |
