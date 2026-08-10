@@ -552,8 +552,31 @@ separator — cause not determined). Renaming them via `config/entity_registry/u
 **only** the `entity_id` and **not** the `unique_id`, so it does not interact with the
 delete/re-add question at all.
 
+### 🔴 `/api/tts_get_url` returns `200` for a **completely dead** TTS engine
+
+Relevant the moment anyone wires speech to these cameras — see [audio-media.md](audio-media.md).
+
+**The call does not synthesise.** It returns a plausible URL in ~0.1 s and the engine renders
+**lazily, on first fetch**. So a broken engine — wrong host, unresolvable name, dead container —
+**looks perfectly healthy** right up until something fetches the clip and receives a bare `500`.
+**[M]**
+
+| | |
+|---|---|
+| ❌ Health-check that lies | call `/api/tts_get_url`, get `200`, conclude TTS works |
+| ✅ Health-check that works | **fetch the URL** and confirm audio bytes come back |
+
+🔑 **This is the repo's own rule — [a `200` means *parsed*, not *honoured*](../README.md) — landing
+on the Home Assistant side of the wire.** The cameras taught it; HA does it too. **Verify effects,
+not statuses, in both directions.** A timing tell: a call that returns far too fast for speech
+synthesis has not synthesised anything.
+
+⚠️ **Corollary for latency work:** timing `tts_get_url` alone makes TTS look free and sends you
+optimising the wrong layer. The synthesis cost shows up on the fetch.
+
 ## See also
 
+* [audio-media.md](audio-media.md) — the speaker, the mic, and `:8001/playaudio`
 * [ptz.md](ptz.md) — PTZ, and why testing it is destructive
 * [ai-and-events.md](ai-and-events.md) — why there are no motion sensors, and what to do instead
 * [security.md](security.md) — these cameras are unauthenticated
