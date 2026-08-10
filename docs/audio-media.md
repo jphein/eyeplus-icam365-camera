@@ -340,12 +340,13 @@ directly rather than onto `voice_volume`, and it does not depend on that fit at 
 * **Content-address the rendered clip.** HA already caches the TTS render by content, so naming the
   staged file by hash lets a repeated phrase skip both the transcode and the upload. (Also an HA
   fact, not a camera one.)
-* 🔴 **The staging transport is the blocking unknown — but there is a named lead.** **How a file
-  gets into `/tmp/VOICE/` on a 57.x unit is NOT established.** `/tmp/VOICE` is a tmpfs the vendor
-  only ever populates by untarring `/bak/VOICE.tgz` at boot, and there is no upload verb among the
-  42 `:8001` tokens. **But `p2pcam` carries a whole file-transfer family on a different channel —
-  see below.** See also [root-access.md](root-access.md) for what shell access exists.
-  **This — not volume — is the gap between the design above and a working integration.**
+* ✅ **Staging transport: SSH.** `cat > /tmp/VOICE/<hash>.wav` over an SSH channel from HA works and
+  is the path the integration uses. **[M]** (measured by the HA-side work, not on this page). See
+  [root-access.md](root-access.md) for how shell access is obtained.
+  ⚠️ **Remember `/tmp/VOICE` is a tmpfs** — a staged clip is gone after a power cut, so the uploader
+  must be able to re-push on demand rather than assuming a clip is still there.
+  🔴 **Do not reach for the `CTP/1.0` `writefile` surface below for this.** It is *not* the
+  integration path, and probing it is a write to an unmapped vendor port.
 * **One toucher.** A `media_player` polling a camera is another agent touching that device.
 
 > ### ⚠️ The Anyka speaker component is NOT a template for this
@@ -384,9 +385,16 @@ Wire format is `CTP/1.0` — `CTP/1.0 200 OK`, `Content-Length: %d`, `NOTIFY log
 `cmd_tool2_get_file_md5` / `md5 get to pctools`, and **`tool2voicecfg`**, which by its name pushes
 *voice* configuration from the vendor's PC tool.
 
-**[I] This is very likely how the vendor stages files onto the device**, which would make it the
-answer to open question 5 — and `tool2voicecfg` suggests voice clips are exactly what it was built
-to carry.
+**[I] This is very likely how the vendor stages files onto the device** — and `tool2voicecfg`
+suggests voice clips are exactly what it was built to carry.
+
+> 🔴 **This is NOT a to-do for audio, and it is not needed for anything.** The staging problem is
+> already solved by SSH, above. **Nobody should probe this surface to make a speaker work.**
+>
+> It is recorded here because `exec` on an unauthenticated-looking vendor channel is a **security
+> finding in its own right**, and it is routed as a **separate, deliberate, daylight task on the lab
+> unit** — read [security.md](security.md) first. **[S] and unproven; leave it that way** until
+> someone owns it as security work.
 
 > ### 🔴 Which channel carries CTP is NOT established. Do not go probing to find out.
 >
@@ -432,13 +440,14 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 | 1 | `voice_volume` **range and semantics** | **Speaker gain is ALSA `Gain(Out)`, 0–73, 1 dB/step.** `voice_volume` is a persisted *input* to it, not the scale itself **[M]** |
 | 2 | **Live-reload vs reboot** | **Not read live.** `hwcfg.ini` is consumed at `p2pcam` start, and `p2pcam` cannot be restarted in place — so a *persistent* change means a **reboot** **[M]**. ✅ But the mixer itself is very likely settable live with no flash write — see 7 |
 | 3 | Which volume control is **operative** | **The ALSA simple mixer.** `TCI_CMD_SET_VOLUME` is the cloud channel, not the mechanism. The "no simple controls" reading was a **missing-library artifact**, not a device fact **[M]** |
+| 5 | **How to upload a file to `/tmp/VOICE/`** | **SSH — `cat > /tmp/VOICE/<name>.wav`.** In use by the HA integration **[M]**. ⚠️ tmpfs, so it does not survive a reboot. 🔴 The `CTP/1.0` `writefile` surface is **not** this answer and is not to be probed for it |
 
 ### 🟡 Still open
 
 | # | Question | Blocks |
 |---|---|---|
 | 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? *(needs a playback test)* | HA transcode step |
-| 5 | **How to upload a file to `/tmp/VOICE/`** on 57.x — **[I]** likely the `CTP/1.0` `writefile` / `uploadfile` surface above; **which channel carries it is unknown** | the whole integration |
+| — | *(the `CTP/1.0` `writefile` surface remains **[S]**/unproven — routed as separate **security** work, not an audio task)* | — |
 | 6 | The **`voice_volume` → `Gain(Out)` mapping** — a **one-point fit** (`6` ↔ `42`). *Change it, restart `p2pcam`, read the gain back: a reading of `14` confirms* | a slider driven from `hwcfg.ini` — **not** one driven from `Gain(Out)` |
 | 7 | Is **`Gain(Out)` settable live**, and does it stick until reboot? *(one `amixer sset` answers it)* | whether a volume slider needs flash at all |
 | 8 | What does **`talk_volume`** drive? Unmapped; plausibly one of the other 8 simple controls | two-way-talk level |
