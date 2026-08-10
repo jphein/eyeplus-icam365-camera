@@ -113,8 +113,14 @@ ERROR, WARN = "ERROR", "WARN"
 
 MAC_RE = re.compile(r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b")
 # Stand-ins and obvious dummies that SHOULD be used in docs.
+# 🔑 `aa:bb:cc:dd:ee:XX` is THIS REPO'S PUBLISHED stand-in (README spec table),
+#    not just the generic dummy. A scanner that errors on its own repo's
+#    documented convention gets switched off within a day — and then the real
+#    backstop goes with it. ⚠️ Note the failure direction: this class of defect
+#    does not make the tool MISS anything, it makes the tool be REMOVED, which is
+#    worse and is invisible to every test of the rules.
 _MAC_DUMMY = re.compile(
-    r"^(?:aa:bb:cc:dd:ee:ff"
+    r"^(?:aa:bb:cc:dd:ee:[0-9a-f]{2}"
     r"|de:ad:be:ef(?::[0-9a-f]{2}){2}"
     r"|12:34:56(?::[0-9a-f]{2}){3})$", re.I)
 
@@ -137,11 +143,24 @@ RFC1918_RE = re.compile(
     r"\b(?:10(?:\.\d{1,3}){3}"
     r"|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}"
     r"|192\.168(?:\.\d{1,3}){2})\b")
-# Documentation / example space is fine to publish (RFC 5737 / RFC 3849).
-IP_OK = re.compile(r"^(?:192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|0\.0\.0\.0$)")
+# Documentation / example space is fine to publish (RFC 5737 / RFC 3849), plus
+# THIS REPO'S published stand-in range.
+# ⚠️ CONDITION, recorded beside the decision because it is the thing that could
+#    change: 192.168.x is safe to treat as a stand-in HERE ONLY BECAUSE this
+#    deployment's real addressing is 10.x (verified against the inventory: real
+#    prefixes are 10.0 and 10.37, no real 192.168 anywhere). If this repo ever
+#    documents a real 192.168 host, THIS LINE BECOMES A HOLE.
+IP_OK = re.compile(r"^(?:192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|192\.168\.|0\.0\.0\.0$)")
 
 INTERNAL_HOST_RE = re.compile(r"\b[a-z0-9][a-z0-9-]*\.(?:lan|local|internal|corp|home)\b", re.I)
-HA_URL_RE = re.compile(r"\bhttps?://[^\s/'\"]+:8123\b", re.I)
+# Vendor-documented DEFAULT names. These ship in every install of the product and
+# reveal nothing about this deployment — whose real hosts are elsewhere entirely.
+GENERIC_HOSTS = {"homeassistant.local", "raspberrypi.local", "localhost.local",
+                 "openwrt.lan", "router.lan", "gateway.lan"}
+# ⚠️ The host must LOOK like a host. An earlier version accepted any non-space
+#    run, so it flagged `http://…:8123` — a URL somebody had ALREADY redacted.
+#    Flagging a redaction as a leak is the purest form of the noise problem.
+HA_URL_RE = re.compile(r"\bhttps?://[A-Za-z0-9][A-Za-z0-9.\-]*:8123\b", re.I)
 
 # Device-name + host-octet, e.g. `thing_<octet>`. This is the vector an IP
 # pattern cannot see: the address survives inside an identifier after the
@@ -159,8 +178,13 @@ HA_URL_RE = re.compile(r"\bhttps?://[^\s/'\"]+:8123\b", re.I)
 #    Examples in this file are placeholders or assembled; never a live value.
 OCTET_ID_RE = re.compile(r"\b([a-z][a-z0-9]{1,})[_-](\d{1,3})(?![0-9])", re.I)
 OCTET_ID_SKIP = re.compile(
+    # ⚠️ Prose words, not device names. A hyphenated word followed by a port,
+    #    status code or figure number is not a host octet, and these fire
+    #    constantly in documentation — which is how a WARN stream becomes
+    #    background noise and then an ignored tool.
     r"^(?:sha|md|utf|base|rfc|iso|ipv|len|max|min|num|col|row|fig|step|part|"
-    r"page|line|item|test|case|opus|gpt|llama|win|x|v|rev|ver)$", re.I)
+    r"page|line|item|test|case|opus|gpt|llama|win|port|http|vs|err|code|"
+    r"status|note|ref|sec|pin|gpio|rev|ver|x|v)$", re.I)
 
 # A PEM label table inside a binary is NOT a key. A real key has a base64 body
 # on the following line. This distinction was a live false positive.
@@ -238,11 +262,22 @@ def scan_text(text: str, where: str, allow: list[str],
         if not MAC_OK(m.group(0)):
             add(ERROR, "MAC-shaped token", m.group(0))
     for m in RFC1918_RE.finditer(text):
-        if not IP_OK.match(m.group(0)):
-            add(ERROR, "RFC1918 address", m.group(0))
+        if IP_OK.match(m.group(0)):
+            continue
+        # A CIDR block (10.0.0.0/8) names an entire private RANGE — it is a
+        # concept, not a host, and it appears legitimately in firewall rules and
+        # packet filters. Flagging it is the noise that gets a hook disabled.
+        if text[m.end():m.end() + 2].startswith("/") and text[m.end() + 1:m.end() + 2].isdigit():
+            continue
+        add(ERROR, "RFC1918 address", m.group(0))
     for m in INTERNAL_HOST_RE.finditer(text):
+        if m.group(0).lower() in GENERIC_HOSTS:
+            continue
         add(ERROR, "internal hostname", m.group(0))
     for m in HA_URL_RE.finditer(text):
+        host = m.group(0).split("//", 1)[1].rsplit(":", 1)[0].lower()
+        if host in GENERIC_HOSTS:
+            continue                       # vendor default, same as above
         add(ERROR, "internal service URL", m.group(0))
     if PEM_RE.search(text):
         add(ERROR, "private key block", "PEM header followed by base64 body")
@@ -361,7 +396,10 @@ def selftest() -> int:
     """
     mac_bad = ":".join(["3c", "5a", "b4", "11", "22", "33"])
     mac_ok = ":".join(["aa", "bb", "cc", "dd", "ee", "ff"])
-    ip_bad = ".".join(["192", "168", "4", "7"])
+    # ⚠️ NOT 192.168.x — that became a documented stand-in for this repo, and
+    #    a fixture inside the allowlisted range tests nothing. The selftest
+    #    caught this the moment the whitelist landed, which is what it is for.
+    ip_bad = ".".join(["172", "20", "4", "7"])
     ip_doc = ".".join(["192", "0", "2", "15"])
     host = "nosuchhost" + "." + "lan"     # fictional AND assembled
     pem_label = "-----BEGIN RSA PRIVATE KEY-----\n-----END RSA PRIVATE KEY-----"
@@ -440,7 +478,7 @@ def selftest() -> int:
     # detected, so nothing was suppressed, and the test "failed" for a reason that
     # had nothing to do with the allowlist. Check WHY a test fails before touching
     # the code it accuses.
-    allowed = ".".join(["192", "168", "1", "21"])
+    allowed = ".".join(["172", "20", "1", "21"])
     near = allowed + "9"                      # a DIFFERENT address, same prefix
     suppressed = not any(near in h[2] for h in scan_text(f"ip {near}", "t", [allowed], []))
     ok = not suppressed
