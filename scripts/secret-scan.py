@@ -64,6 +64,17 @@ USAGE
 Exit 0 = no ERROR findings. Exit 1 = at least one ERROR. WARN never fails the
 run on its own (heuristics that would otherwise get the hook disabled).
 
+🔑 THE COUNT AND THE EXIT CODE ARE A DELIBERATE CROSS-CHECK, NOT REDUNDANCY.
+   Reporting findings *and* setting an exit code gives the operator a free
+   consistency test: "2 errors" with a clean exit cannot both be true, so a
+   mismeasured exit code is caught by disagreeing with the printed count.
+   This is not hypothetical — a reviewer read the exit status through a shell
+   pipe (getting `head`'s status, not this program's) and was corrected by the
+   incoherence, not by noticing. Either signal alone would have been believed.
+   ⚠️ So do not "tidy" this by suppressing output when the exit code is enough,
+   or by dropping the exit code because the output is clear. The value is in
+   their being able to contradict each other.
+
 Allowlist: put one literal-or-regex per line in `.secret-scan-allow` (gitignored).
 """
 
