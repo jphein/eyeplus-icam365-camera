@@ -1435,6 +1435,68 @@ someone else and not in themselves.** That is why this is a checklist and not a 
 > teammate's arithmetic exposed an error in the requester's own. **Most of a check's value is not in
 > confirming the suspicion that prompted it.**
 
+### 🔑 The shape most corrections actually take: **scope, not reversal**
+
+Across the whole set above, **the mechanism was usually right and the claim was too broad.** Almost
+nothing had to be reversed; nearly everything had to be **narrowed.**
+
+| the claim | what was right | what was too broad |
+|---|---|---|
+| *"the API is exactly two endpoints"* | 4826 paths really did return 404 | that was a fact about **the wordlist** |
+| *"there is no upload path"* | the search was competently run | it covered **one channel** |
+| *"the mixer reports no controls"* | the tool reported truthfully | about **what it could load** |
+| *"there is no runtime volume control"* | **both premises were true** | they described **the paths enumerated so far** |
+| *"there was no heavy tail, only clip-mixing"* | the pooled spread *was* inflated | **one real excursion survived** the retraction |
+| *"those plays were self-preceded"* | four of them were | **the cluster has eight** |
+| *"the two signals are independently derived"* | they genuinely can disagree | via **transport**, not derivation |
+
+⚠️ **This is why "was it wrong?" is the less useful question.** It usually wasn't. **Ask instead:
+*over what range does this hold?*** — and write that range down beside the claim, because the claim
+will otherwise be carried, correctly, into a place where it is false.
+
+🔑 **And note the direction runs both ways.** *"No heavy tail"* was an **over-correction** — a
+retraction that took a real observation with the artifact. **Over-narrowing destroys information as
+effectively as over-claiming, and it feels like rigour while doing it.**
+
+### ⚠️ Inferring the CAUSE from the SYMPTOM
+
+**When an observation is consistent with two mechanisms, naming the wrong one still gets you a
+correct prediction — and a false model.** The prediction is what you check; the model is what you
+reason from next.
+
+Two instances, on unrelated subject matter:
+
+* *"They can disagree, therefore they are independently derived."* They can disagree because they
+  **travel** differently, not because they are **computed** differently. A shared origin with
+  separate transport produces exactly that symptom.
+* *"The excursions are upward, occasional, and the right magnitude — therefore a serialisation
+  collision."* A **real** serialisation mechanism existed and matched every symptom. **It still
+  wasn't the cause** — the excursion had 400 s of idle before it.
+
+✅ **The check: for each mechanism the symptom is consistent with, what ELSE would be true?** Then
+go and look at that. Both cases above were settled by one query against data already held.
+
+### ✅ Two signals of the same fact — and which kind you have
+
+A tool that prints its findings **and** sets an exit status gives the operator a free check: a
+nonzero count with a clean exit cannot both be true, so **a mis-measured status is caught by
+disagreeing with the printed output** rather than by anyone noticing. ⚠️ **Do not derive either from
+the other** — that reads as removing duplication and silently destroys the property.
+
+**But be precise about which variant you have built:**
+
+| | catches | cost |
+|---|---|---|
+| same fact, two **channels** | transmission & observation errors — a pipe returning the pager's status, CI swallowing the return code | **near zero** |
+| same fact, two **derivations** | the above **plus logic errors** — the two can only agree by both being right | real, and rarely worth it |
+
+✅ **Practice: emit the same fact through two channels wherever the cost is near zero; derive it
+twice only where a wrong answer is expensive enough to pay for it.**
+
+🔑 **This is the only mechanism here that works without a second person present.** It is not a weaker
+reviewer — it is a **differently scoped** one: it catches solely what the artifact can represent, but
+it catches that **every run, when nobody is looking.**
+
 ## See also
 
 * [security.md](security.md) — what the write-probe did to a camera
