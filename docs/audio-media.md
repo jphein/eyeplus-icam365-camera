@@ -124,10 +124,76 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > `1.57 → 1.605 → 1.731` — **exactly as `2 × noise ÷ span` predicts.** Anything derived from an
 > earlier floor is superseded.
 >
-> ✅ **So `b ≈ 1.7` survives on clean, span-3× data**, which closes off the measurement explanation:
-> the unphysical-looking factor is **real and needs a physical account.** [The ear
-> test](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap) is the
-> decisive experiment.
+> ✅ **So `b ≈ 1.7` survives on clean, span-3× data** — but see immediately below: **an independent
+> device-side vantage now exists, and it disagrees.**
+
+> ### ✅ ANSWERED 2026-08-10 — the excess is a FIXED HOLD, not slow playback
+>
+> **Timed on the camera itself**, through the same `httpclt` → `playaudio` path the agent uses —
+> **the first genuinely independent vantage, not another read of the same rows: [M]**
+>
+> | clip | n | hold | **excess over the clip** |
+> |---|---|---|---|
+> | 0.170 s | 2 | 1.42 | **1.250 s** |
+> | 0.400 s | 3 | 1.68 | **1.283 s** |
+>
+> 🔑 **The excess moves 0.033 s across a 2.35× change in clip length.** Under slow playback it would
+> have scaled with the clip; it doesn't. **So the device plays at roughly real time and then holds
+> the port for a fixed ≈1.25 s.**
+>
+> ```
+> device-side:  hold ≈ 1.23 + 1.15 × d      2σ on the slope → [0.99, 1.30]
+> HA-side:      hold ≈ 1.04 + 1.73 × d
+> ```
+> **Real time (1.0) sits inside the device-side interval; 1.73 sits outside it.**
+>
+> ⚠️ **This revises the latency prize DOWN.** Reclaimable dead air is **≈1.25 s per play, fixed** —
+> **not** `0.6 × clip`. On a long reply that is ~1.25 s, not the ~3 s the proportional model implied.
+> Still worth having; much less than hoped.
+>
+> ✅ **And it answers by timing a question that was expected to need an ear.** *"Plays slowly"* and
+> *"plays normally then holds"* are indistinguishable **from one vantage** — but they make different
+> predictions about how the excess scales, and **a second vantage separated them without anyone
+> listening.** The ear test is now **confirmatory, not decisive**.
+>
+> ### 💡 Why the two vantages differ — and the test that CANNOT settle it
+>
+> **[I]** HA-side elapsed plausibly includes the **file push**, whose duration scales with bytes and
+> therefore with clip length — inflating the slope exactly this way, while device-side excludes it
+> because the file is already there. It predicts HA-slope > device-slope, which is observed
+> (1.73 vs 1.15), at an implied ≈13.6 KB/s effective transfer.
+>
+> 🔴 **Do NOT test that hypothesis by comparing the two intercepts.** The obvious check — *"a push
+> adds fixed SSH setup, so the HA intercept should be higher"* — appears to **refute** it
+> (HA `1.04` < device `1.23`). ⚠️ **That comparison is unsound: both intercepts are extrapolations
+> to `d = 0`, from ranges that do not overlap** — device measured over `0.17–0.40 s`, HA over
+> `0.86–3.79 s`, **a 5× difference in how far each reaches to zero.**
+>
+> 🔴 **Nor by comparing the fits anywhere else — the two ranges do not overlap AT ALL:**
+>
+> ```
+> device measured:  0.17 – 0.40 s
+> HA measured:                    0.86 – 3.79 s
+> overlap:          NONE  (gap 0.40 → 0.86)
+> ```
+>
+> **There is no clip length at which both fits are inside their measured range.** Any comparison
+> point extrapolates one of them — and at `2.09 s` the device fit's slope uncertainty alone carries
+> **±0.33 s against the 1.03 s difference the hypothesis exists to explain: a third of the signal.**
+>
+> ⚠️ **An earlier draft said "compare them only where each was measured."** That fix **had the same
+> defect as the trap it was fixing** — there is no such place. 🔑 **A repair that repeats the flaw it
+> repairs is the day's most common failure**, and it is hardest to see when the repair is *correct
+> in form*: comparing only measured regions is right in general and impossible here.
+>
+> ✅ **So the conclusion is stronger and simpler than the earlier one: the two fits cannot be
+> compared at all.** Which makes **timing a push directly against clip size** not merely the better
+> test but **the only available one.**
+>
+> ⚠️ **Caveat carried from the measurer, in this page's own terms:** the device-side series spans
+> **0.23 s across two clip lengths** — far too narrow to pin a slope by [requirement
+> 3](#requirement-3-shown-from-both-directions). **The constant-excess observation is the robust
+> part; `1.145` is not a number to lean on.**
 >
 > ✅ **Confirmed a second way, and this one is decisive — by counterexample, not by immunity.**
 > The suspicion was that the far cluster's elapsed values might have been inflated by
