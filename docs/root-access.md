@@ -227,8 +227,34 @@ connect and read the log. Guessing was hopeless: four causes, one message.
 > rehearsal. ✅ Run the rehearsal under `set -e` so a failed teardown **stops** rather than
 > proceeding to the flash write — that is what caught it, with `/bak` still `ro` and nothing
 > written.
-5. **Put an ECDSA (`nistp256`) key in `authorized_keys`.** ✅ It just works — no client flags, no
-   deprecated algorithms. See the correction below before reaching for `ssh-rsa`.
+5. **Put an ECDSA (`nistp256`) key in `authorized_keys`.** ✅ No deprecated algorithms, and no client
+   flags **from a modern OpenSSH client** — ⚠️ **which is a condition, not a property.** See the
+   correction below before reaching for `ssh-rsa`, and the client-environment warning after it.
+
+> ### ⚠️ "It just works" holds for the CLIENT, not for every client on this network
+>
+> Measured 2026-08-10: from **OpenSSH 10.3p1** the ECDSA key connects with no flags. From a
+> **different client on the same network** — a container with an older/restricted SSH build — the
+> same connection **fails outright**: **[M]**
+>
+> ```
+> Unable to negotiate … no matching host key type found.
+> Their offer: ecdsa-sha2-nistp256,ssh-rsa
+> ```
+>
+> 🔑 **Note what it rejects: the camera's ECDSA *host* key, not your user key.** The key-type choice
+> is intact and correct; **the client simply won't accept the host's offer.** Two different things
+> that produce one error message, and only one of them is worth changing.
+>
+> ✅ **So the ECDSA recommendation stands** — but *"it just works"* is **conditional on the client**,
+> and the condition belongs here rather than a paragraph away. **The correction block below scopes
+> itself honestly (*"measured from OpenSSH 10.3p1"*); this line is what a hurried reader takes away**,
+> and it was false in at least one environment on this network.
+>
+> 🔴 **And the failure mode is a measurement trap.** It fails **fast — ~0.05 s, `rc=255`** — so any
+> timing loop run from that client returns **a full set of plausible sub-second numbers that are all
+> from failed connections.** *"SSH is cheap here, look elsewhere"* is an easy and completely wrong
+> conclusion to reach with evidence in hand. **Check the exit code before believing the clock.**
 
 > ### ✅ CORRECTED 2026-08-10: `ssh-rsa` is **not** the only option, and it is a time bomb
 >
