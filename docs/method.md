@@ -1516,6 +1516,45 @@ both times landing on the reading that required nothing.**
 ✅ **State which one you ran.** *"The file warns"* and *"my change warns"* are different sentences,
 and only one of them is about you.
 
+### 🔴 The checker is code too — and an ad-hoc one is unverified code carrying authority
+
+**Worked case.** A one-off script was written to verify another person's cross-references. It
+reported **two of them broken. Both were correct.** Three consecutive fixes to the checker each
+produced a **fresh** false negative — a stripped leading character, a pattern that missed every
+target nested inside a block, and a substitution that collapsed runs where the real system
+substitutes one-for-one. **Three confident corrections, all against work that was right from the
+start.**
+
+🔴 **A false positive from a gate is worse-shaped than a miss.** A miss leaves a defect where it
+was; **a false positive sends the gated party to edit correct work**, and spends their time and the
+gate's credibility at once. **The gate's errors are not symmetric with the gated party's.**
+
+> 🔑 **The informality that makes an ad-hoc check cheap is exactly what exempts it from review.**
+> Shipped as a rule it would have been read, tested and argued with. Run once, by hand, to check
+> somebody else, **it is the only unreviewed artifact in the room — and it is the one making
+> judgements about everything else.**
+
+⚠️ **Tell you can act on: a scan that finds NOTHING in a populated corpus is a failure report, not a
+result.** The checker above found **0 of 68** targets and that was read as an answer. **Zero is the
+signal that the instrument is broken** — the same case as a scanner that examines no files and
+reports no findings.
+
+### 🔴 Fixing a defect in one artifact does not inoculate you against it in the next
+
+**The zero-results bug above had been found, understood and fixed — in a different tool, by the same
+person, hours earlier.** It then reappeared in a hand-written check by its own author, who read
+*"found nothing"* as a result for the second time that day.
+
+🔑 **A lesson lands in the artifact you were editing, not in you.** It stays fixed *there*, and the
+next thing you write starts clean of it. **So the defence has to travel with the class of work —
+a checklist, a shared helper, a test — because it demonstrably does not travel with the person**,
+even across a few hours, even when the person is the one who wrote the fix.
+
+⚠️ This is the same finding as *[a repair that repeats the flaw it
+repairs](#-the-scope-error-that-runs-the-other-way-a-systemic-property-mistaken-for-a-local-defect)*
+seen from one step further out: **not just a fix carrying its own defect, but a fixed defect
+recurring in the next unrelated thing its fixer builds.**
+
 ### ⚠️ And a condition cannot be swept for — unlike a value
 
 *"Write the condition at the point of action"* sits beside *"find every consumer of a discredited
