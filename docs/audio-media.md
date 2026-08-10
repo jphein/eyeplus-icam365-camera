@@ -74,10 +74,34 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > cannot separate *fixed* overhead (amp enable + decoder spin-up, which would stay ~2.4 s on a 10 s
 > clip) from *proportional* overhead (which would make it ~22 s).
 >
-> ✅ **What makes a threshold safe rather than lucky:** the *failure* path returns in **~1.2 s and
-> does not scale**, because a file that never reaches the decoder has no duration to block on. The
-> real path scales with the clip. So **a fraction-of-duration lower bound separates them under
-> either overhead model** — e.g. `elapsed > max(0.3, duration × 0.5)`. **[M]/[I]**
+> ### 🔴 CORRECTED 2026-08-10 — the asymmetry is real, and it implies a **floor**, not a ratio
+>
+> This block previously said a fraction-of-duration bound — `elapsed > max(0.3, duration × 0.5)` —
+> was *"safe rather than lucky"* because the failure path does not scale. **The asymmetry is right;
+> the conclusion drawn from it was backwards.**
+>
+> The failure path is **fixed at ~1.17–1.30 s**. `duration × 0.5` **shrinks with the clip**, so it
+> drops *below* the failure path for short clips — and the crossover is at **~2.4–2.6 s**:
+>
+> | clip | threshold | vs failure path (~1.3 s) |
+> |---|---|---|
+> | 0.5 s | 0.30 s | 🔴 **certifies silence as played** |
+> | 1.0 s | 0.50 s | 🔴 **certifies silence as played** |
+> | **2.088 s** | **1.04 s** | 🔴 **certifies silence as played** |
+> | 3 s | 1.50 s | ✅ correctly rejected |
+> | 10 s | 5.00 s | ✅ correctly rejected |
+>
+> 🔴 **2.088 s is the clip that was actually played.** Had that play failed silently, the one check
+> whose entire job is separating *decoded* from *merely parsed* would have **endorsed the silence.**
+>
+> ✅ **The correct form: a failure signature that does not scale requires an ABSOLUTE FLOOR.** A
+> ratio is precisely the shape that has none. Use `elapsed > max(FAILURE_CEILING, duration × 0.5)`
+> with the floor set above the **measured** failure time — 2.0 s here, from 1.17/1.30 s rounded up.
+> **[M]**
+>
+> ⚠️ **Honest limit, recorded rather than smoothed:** for clips under ~1 s the signal **cannot
+> discriminate at all** under the proportional overhead model — a real play would land near the
+> floor and read as failed. **The fix for a short clip is a longer clip, not a lower floor.**
 >
 > ### 🔑 The question is not "is this number right" — it is **"does this consumer need a lower bound or a total?"**
 >
@@ -92,6 +116,32 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > assertion, which is exactly why it escaped a review aimed at assertions. **Classify every consumer
 > of a one-point measurement as *bound* or *total*, and write which one it is next to the number.**
 > Fixed to `3 × duration + 10`, which covers both models.
+>
+> ### 🔑 …and then a second question, because classifying correctly is not enough
+>
+> **A bound is not automatically safe.** The check above *was* correctly classified as a bound, the
+> genuine total-predictor *was* found and fixed — **and the bound was still broken**, for the reason
+> in the correction above. So there are two questions, not one:
+>
+> 1. **Bound or total?** A total built on one measurement will be wrong at other inputs.
+> 2. **Which way does the bound scale, relative to the thing it must exclude?** A threshold
+>    proportional to the *expected* value **crosses below a fixed failure signature at small
+>    inputs.** Non-scaling failure ⇒ **absolute floor**. Scaling failure ⇒ ratio.
+>
+> ### ⚠️ And the review lesson, which is the uncomfortable one
+>
+> 🔴 **The broken bound was wrong in the exact range in use** — the worst place for a confident
+> claim to be wrong, because **nothing routine ever exercises the range where it holds.**
+>
+> It also survived **two** reviews: one aimed at the assertion (which correctly found the timeout),
+> and one that checked 10 s clips, where the ratio happens to work. **Both reviewers checked the
+> long-clip case; neither checked the short one — because both were imagining the same failure,
+> "long clips break."**
+>
+> 🔑 **Two reviews that share a mental model of the failure are one review.** Independence is not
+> about who does the checking, it is about **whether the checks can fail in different directions.**
+> When re-checking a threshold, deliberately test the *small* input as well as the large one: the
+> boundary you are not imagining is the one that is wrong.
 >
 > **One 6–10 s clip closes this** — it settles fixed-vs-proportional *and* supplies the second point
 > the [`Gain(Out)` grading question](#-still-open) needs. Cheapest open measurement on this page.
