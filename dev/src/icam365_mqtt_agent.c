@@ -70,6 +70,7 @@
 #include <arpa/inet.h>
 #include <sys/time.h>
 #include <poll.h>
+#include <fcntl.h>
 
 /* 🔑 THE MAC IS READ FROM THE DEVICE, NOT COMPILED IN — for two reasons.
  *
@@ -146,28 +147,54 @@ static void on_sig(int s) { (void)s; running = 0; }
  * guard that depends on it. */
 static long now_ms(void)
 {
-    struct timespec ts;
-    /* 🔴 CHECK THE RETURN. Ignoring it cost three debugging cycles: in a STATIC
-     * build on this camera clock_gettime returns -1/ENOSYS and leaves ts as
-     * garbage, so now_ms() produced a nonsense constant, every timer silently
-     * stopped firing, and the only visible symptom was the broker dropping us at
-     * 1.5x keepalive — 91 s, reproducibly, with the timing code sitting there
-     * looking correct.
+    /* 🔴 READS /proc/uptime, BECAUSE THIS CAMERA HAS NO SUB-SECOND CLOCK IN LIBC.
      *
-     * A time source that fails silently is the worst kind, because everything
-     * downstream keeps computing confidently with a frozen clock. */
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-        static int warned = 0;
-        if (!warned) {
-            warned = 1;
-            fprintf(stderr, "clock_gettime(MONOTONIC) failed errno=%d — "
-                            "falling back to time(); is this a STATIC build?\n",
-                    errno);
+     * MEASURED, with sentinels pre-loaded into the structs to see what the calls
+     * actually write:
+     *
+     *     clock_gettime(CLOCK_MONOTONIC) -> rc=0, tv_sec SET, tv_nsec UNTOUCHED
+     *     gettimeofday()                 -> rc=0, tv_sec SET, tv_usec UNTOUCHED
+     *
+     * Both report SUCCESS and populate only whole seconds. So any code that builds
+     * milliseconds as `sec*1000 + nsec/1000000` is adding uninitialised stack
+     * memory as its sub-second term. That is what produced a press "duration" of
+     * 2000 ms for a synthetic 320 ms press: the millisecond component was garbage,
+     * varying per call, and the guard then rejected a perfectly good tap.
+     *
+     * ⚠️ I had this on screen an hour earlier and misread it. An earlier probe
+     *    printed `rc=0 sec=3206 nsec=-1` where -1 was MY OWN sentinel — the
+     *    evidence that nsec was never written was right there, and I read only
+     *    "rc=0, works". A success return is not proof that the output was filled
+     *    in; check the OUTPUT, not the status. Same rule as everything else on this
+     *    device.
+     *
+     * /proc/uptime is monotonic, populated, and has 10 ms resolution (measured
+     * advancing 4068.02 -> 4068.19 -> 4068.36), which is ample for a 100-800 ms
+     * gesture guard. It costs one small file read per poll.
+     */
+    int fd = open("/proc/uptime", O_RDONLY);
+    if (fd < 0)
+        return -1;
+    char buf[64];
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0)
+        return -1;
+    buf[n] = 0;
+    long sec = 0, frac = 0, scale = 1;
+    char *p2 = buf;
+    while (*p2 >= '0' && *p2 <= '9')
+        sec = sec * 10 + (*p2++ - '0');
+    if (*p2 == '.') {
+        p2++;
+        /* Two decimal places on this kernel; parse whatever is there so a future
+         * kernel with more precision does not silently change the units. */
+        while (*p2 >= '0' && *p2 <= '9' && scale < 1000) {
+            frac = frac * 10 + (*p2++ - '0');
+            scale *= 10;
         }
-        time_t t = time(NULL);
-        return (long)t * 1000L;
     }
-    return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+    return sec * 1000L + (scale > 1 ? frac * 1000L / scale : 0);
 }
 
 /* Is the vendor app alive? If p2pcam is dead, NEITHER capture nor playback works
@@ -509,6 +536,12 @@ int main(int argc, char **argv)
          *    the habit — grep for the pattern, not just the symptom. */
         long last_ping_ms = now_ms(), last_cap_ms = 0;
         long press_start_ms = 0;
+        /* One-time instrumentation: the loop period determines the SMALLEST press
+         * this agent can physically detect (period x DEBOUNCE). Assuming it equals
+         * POLL_MS is how a "160 ms" minimum turned out to be much larger in
+         * practice, so measure it and say it out loud. */
+        long loop_t0 = now_ms();
+        int loop_n = 0, loop_reported = 0;
         unsigned char buf[4096];
 
         while (running) {
@@ -527,6 +560,15 @@ int main(int argc, char **argv)
              *    it first makes that true by construction rather than by review.
              */
             long now = now_ms();
+            if (!loop_reported && ++loop_n >= 40) {
+                loop_reported = 1;
+                long per = (now - loop_t0) / loop_n;
+                fprintf(stderr, "loop period ~%ld ms over %d iters => minimum "
+                                "detectable press ~%ld ms (POLL_MS=%d x DEBOUNCE=%d "
+                                "assumed %d ms)\n",
+                        per, loop_n, per * DEBOUNCE, POLL_MS, DEBOUNCE,
+                        POLL_MS * DEBOUNCE);
+            }
             if (now - last_ping_ms >= (KEEPALIVE / 2) * 1000L) {
                 unsigned char ping[2] = { 0xC0, 0x00 };
                 if (wr(fd, ping, 2) < 0) {
