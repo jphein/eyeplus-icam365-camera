@@ -10,6 +10,11 @@
 
 **[M]** measured · **[S]** read from the vendor binary/scripts · **[I]** inferred.
 
+> 🔗 **This page is the OUTPUT half.** The *input* half — reading a physical button on the camera
+> and turning it into a voice interaction — is
+> [button-and-push-to-talk.md](button-and-push-to-talk.md). 🔴 **It carries an open safety question
+> about holding the reset button — read it before designing anything that presses one.**
+
 ---
 
 ## 🔑 The speaker path is an unauthenticated HTTP CGI: `:8001/playaudio`
