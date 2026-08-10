@@ -531,6 +531,24 @@ directly rather than onto `voice_volume`, and it does not depend on that fit at 
   🔴 **Do not reach for the `CTP/1.0` `writefile` surface below for this.** It is *not* the
   integration path, and probing it is a write to an unmapped vendor port.
 * **One toucher.** A `media_player` polling a camera is another agent touching that device.
+
+> ### 🔴 The speaker rests on an INSTALLED hook, and it fails invisibly
+>
+> The staging transport is SSH on `:2222` — **which is a boot hook this project installs, not
+> firmware.** [Stock units have no dropbear, no `telnetd`, no `/root` bind mount and no
+> `custom_pre_init.sh`](#️-the-ssh-access-surface-is-installed-not-stock--scope-this-carefully).
+> **[S]**
+>
+> 🔴 **So if a unit is reflashed, factory-reset or swapped, the speaker dies while everything else
+> keeps working.** `:8001/snapshot` still answers, RTSP still streams, **the camera tile in HA looks
+> perfectly healthy** — and nothing in any log says "this camera is missing a boot hook." A silent
+> partial failure, which is this repo's signature shape.
+>
+> ✅ **The diagnostic that discriminates it: check the two paths SEPARATELY.** The CGI (`:8001`) and
+> the shell (`:2222`) fail independently, so a status check must report them independently.
+> **`cgi: true, ssh: false` is the signature of a lost boot hook** — not of a broken camera, and not
+> of a broken integration. Any health check that collapses both into one "camera OK" boolean
+> **cannot see this failure at all.**
 * ⚠️ **`/api/tts_get_url` returns `200` and a plausible URL for a completely broken TTS engine.**
   It does not synthesise — the engine renders **lazily on first fetch** — so a dead engine looks
   healthy right up until something fetches the clip and gets a bare `500`. **[M]** 🔑 **Health-check

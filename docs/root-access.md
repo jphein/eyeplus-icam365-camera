@@ -219,6 +219,14 @@ connect and read the log. Guessing was hopeless: four causes, one message.
 > flash. **[M]** 🔑 This converts an irreversible flash write into a dry run, and it is the pattern
 > to use for anything that lands in `/bak`. The general rule this repo keeps relearning: **verify by
 > effect before you pay the irreversible cost, not after.**
+>
+> ⚠️ **`cd /` before you `umount /root`.** Dropbear drops you into `/root`, so unmounting the
+> rehearsal mount fails with **`Device or resource busy`** — *your own shell* is the thing holding
+> it. **[M]** Harmless if you notice; the trap is that a teardown step failing **leaves the fake
+> `authorized_keys` mounted over the real one**, so the next login is authenticating against the
+> rehearsal. ✅ Run the rehearsal under `set -e` so a failed teardown **stops** rather than
+> proceeding to the flash write — that is what caught it, with `/bak` still `ro` and nothing
+> written.
 5. **Put an ECDSA (`nistp256`) key in `authorized_keys`.** ✅ It just works — no client flags, no
    deprecated algorithms. See the correction below before reaching for `ssh-rsa`.
 
