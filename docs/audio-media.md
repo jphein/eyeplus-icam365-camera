@@ -190,6 +190,34 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > compared at all.** Which makes **timing a push directly against clip size** not merely the better
 > test but **the only available one.**
 >
+> ### ✅ The hypothesis makes a checkable prediction — so there are TWO independent tests
+>
+> The reconciliation implies an effective transfer rate of **≈13.6 KB/s**. That is a *number*, not a
+> story, and it can be checked **without the timing experiment at all** — one transfer of a
+> known-size file measures it directly.
+>
+> | test | measures | independent of |
+> |---|---|---|
+> | time a push against clip size | whether push duration scales with bytes | the fits |
+> | check the implied **≈13.6 KB/s** against a real transfer | whether the *magnitude* is physical | the timing experiment |
+>
+> 🔴 **If the measured rate disagrees with the implied one, the reconciliation is wrong regardless of
+> what the scaling test shows.** ✅ **Prefer a hypothesis that predicts a quantity you can go and
+> measure by another route** — that is what made [the collision hypothesis die in one
+> query](#-refuted-2026-08-10--the-hypothesis-below-is-kept-as-a-worked-example-not-as-a-claim)
+> instead of surviving as a plausible story.
+>
+> ### ✅ And the push test is SILENT — so it is separable from the audio series
+>
+> Timing `cat > file` over the shell **plays nothing**: no `playaudio`, no device lock, no sound.
+> **[M]** So it needs a far smaller window than the clip series, can run without a human being
+> disturbed, and **does not contend with a live button press.**
+>
+> 🔑 **Which also makes it the better-shaped experiment:** it measures the push **directly**, rather
+> than inferring it from the difference between two fits that [cannot be
+> compared](#-why-the-two-vantages-differ--and-the-test-that-cannot-settle-it).
+> **Measuring the mechanism beats measuring a residual.**
+>
 > ⚠️ **Caveat carried from the measurer, in this page's own terms:** the device-side series spans
 > **0.23 s across two clip lengths** — far too narrow to pin a slope by [requirement
 > 3](#requirement-3-shown-from-both-directions). **The constant-excess observation is the robust
