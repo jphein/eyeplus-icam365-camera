@@ -237,10 +237,15 @@ one unit ships. **List `/tmp/VOICE/` on the actual camera before hardcoding a pa
 > **This matters because it decides which of the three controls above is the real one.** Do not
 > resolve it by picking the tidier story.
 
-**HA-side amplitude scaling is the alternative** — render the clip quieter. ⚠️ On the sibling
-Anyka camera **that exact approach failed**: an always-on look-ahead compressor normalised a
-10.3 dB file-side cut straight back up, inaudibly. **Whether this platform has the same compressor
-is unknown.** If you try it, verify by ear, not by the file's dBFS.
+**HA-side amplitude scaling is the alternative** — render the clip quieter and leave the device
+alone. It costs nothing to try and needs no flash write.
+
+⚠️ **One thing to rule out before trusting it, borrowed as a *question*, not as a finding.** On the
+[Anyka camera](../anyka3918-gc1084-camera/) — **a different platform, whose behaviour does not
+transfer here** — that exact approach failed silently: an always-on look-ahead compressor
+normalised a 10.3 dB file-side cut straight back up, inaudibly. **Nothing establishes that this
+Augentix part does the same, and nothing establishes that it doesn't.** The transferable item is
+the *test*, not the result: **verify by ear, never by the file's dBFS.**
 
 ---
 
@@ -259,33 +264,98 @@ type is a new chance to make the same mistake.**
 
 ---
 
-## Home Assistant integration shape — design, not yet built **[I]**
+## Home Assistant integration shape — a **native** icam365 `media_player` **[I]**
 
-Model it on **`~/Projects/ha/custom_components/anyka_speaker/`**, which solves the same problem on
-the sibling camera: it exists because `tts.speak` cannot target a `script`, only a `media_player`.
+**Every element of this design comes from measurements on this page**, and the whole audio path is
+native to this platform: **`:8001/playaudio`**, a WAV staged in **`/tmp/VOICE/`**, **`voice_volume`**
+in `/bak/hwcfg.ini`, and the **RTSP track** for the microphone.
 
 ```
 tts.speak  →  media-source:// id  →  resolve to URL  →  fetch
-           →  transcode to WAV / G.711 A-law / 8 kHz / mono
-           →  push to <cam>:/tmp/VOICE/<hash>.wav
+           →  render to RIFF WAVE / G.711 A-law / 8 kHz / mono   (§ the format section)
+           →  stage at <cam>:/tmp/VOICE/<hash>.wav                (⚠️ transport unsolved — below)
            →  GET http://<cam>:8001/playaudio?file=/tmp/VOICE/<hash>.wav
 ```
+
+**Why a `media_player` entity and not a `script`** — this one is a *Home Assistant* constraint, not
+a camera one: `tts.speak` and assist pipelines can only target a `media_player`. A `shell_command`
+plus a script can already make the camera talk; it just cannot be selected as a TTS target.
 
 Entity shape: `MediaPlayerEntityFeature.PLAY_MEDIA | MEDIA_ANNOUNCE` (+ `VOLUME_SET` **only once
 the volume question above is settled** — a slider that does nothing is worse than no slider).
 
-**Design points carried over from the anyka component, each earned there the hard way:**
+**Design points, each traceable to something measured on *this* platform:**
 
-* **The call blocks for the clip length.** Serialise playback; do not fire overlapping requests.
-  `g_playaudio_mSem` **[S]** suggests the firmware serialises too, but do not rely on its
-  behaviour under concurrency — the repo's rule is that a `200` proves parsing, nothing more.
-* **Content-address the rendered clip.** HA already caches the TTS render; naming the pushed file
-  by hash makes a repeated phrase skip both the transcode and the upload.
-* **The upload transport is the open question.** The anyka unit had FTP. ⚠️ **How a file gets to
-  `/tmp/VOICE/` on a 57.x unit is NOT established on this page** — see [root-access.md](root-access.md)
-  for what shell access exists. **This is the gap between the design above and a working
-  integration.**
+* **The call blocks for the clip length** **[M]** — so serialise playback and do not fire
+  overlapping requests. `g_playaudio_mSem` **[S]** suggests the firmware serialises too, but do not
+  rely on its behaviour under concurrency: on this firmware a `200` proves parsing, nothing more.
+* **Content-address the rendered clip.** HA already caches the TTS render by content, so naming the
+  staged file by hash lets a repeated phrase skip both the transcode and the upload. (Also an HA
+  fact, not a camera one.)
+* 🔴 **The staging transport is the blocking unknown — but there is a named lead.** **How a file
+  gets into `/tmp/VOICE/` on a 57.x unit is NOT established.** `/tmp/VOICE` is a tmpfs the vendor
+  only ever populates by untarring `/bak/VOICE.tgz` at boot, and there is no upload verb among the
+  42 `:8001` tokens. **But `p2pcam` carries a whole file-transfer family on a different channel —
+  see below.** See also [root-access.md](root-access.md) for what shell access exists.
+  **This — not volume — is the gap between the design above and a working integration.**
 * **One toucher.** A `media_player` polling a camera is another agent touching that device.
+
+> ### ⚠️ The Anyka speaker component is NOT a template for this
+>
+> `~/Projects/ha/custom_components/anyka_speaker/` solves a superficially similar problem, and it is
+> worth reading once for how an HA speaker entity is *shaped*. 🔴 **But it is a different device and
+> none of its audio path transfers.** It targets an **Anyka AK3918** with its own HTTP API, its own
+> auth-token dance, an **FTP** upload path and a `&level=1..6` DAC-patch volume ladder. This is an
+> **Augentix HC1703**: no FTP, no token, no level parameter, and a CGI that takes a filesystem path.
+>
+> **Do not port code across.** This repo already carries the general rule — [a shared category is
+> not a shared device](../anyka3918-gc1084-camera/), and conflating two cameras on this VLAN has
+> cost the project time before. The only things that legitimately carry over are facts about **Home
+> Assistant** (what `tts.speak` can target, how HA caches renders), because those are facts about
+> HA, not about a camera.
+
+---
+
+## 🟡 The staging-transport lead: a `CTP/1.0` file-transfer surface in `p2pcam`
+
+**I published "there is no upload path" and it was wrong — this is what a check turned up.** **[S]**
+
+`p2pcam` implements a **second, text-based protocol** with its own verb table, unrelated to the
+`:8001` CGI:
+
+```
+cfgusr  initsess  setparam  keepalive  stopsess  require  reqiframe
+exit    cfgviattr cfgsvr    writefile  readfile  exec
+```
+
+Wire format is `CTP/1.0` — `CTP/1.0 200 OK`, `Content-Length: %d`, `NOTIFY login CTP/1.0`, a
+`login` verb parsing `%[^:]:%20s` (user:pass) with `-user %s` / `-right %u`, and a library banner
+`lib ctp. v20190625`. Handlers: `cmd_writefile_handler`, `cmd_readfile_handler`,
+**`cmd_exec_handler`**. Alongside it sits a packetised uploader — `uploadfile get filename %s md5
+%s size %d`, `uploadfile get curpack error`, `changedatafile write error!` — plus
+`cmd_tool2_get_file_md5` / `md5 get to pctools`, and **`tool2voicecfg`**, which by its name pushes
+*voice* configuration from the vendor's PC tool.
+
+**[I] This is very likely how the vendor stages files onto the device**, which would make it the
+answer to open question 5 — and `tool2voicecfg` suggests voice clips are exactly what it was built
+to carry.
+
+> ### 🔴 Which channel carries CTP is NOT established. Do not go probing to find out.
+>
+> * **It is not `:6670`.** That console's framing is `[u32 BE length][u32 BE command id]` binary
+>   [as measured in security.md](security.md#-port-6670-is-an-unauthenticated-debug-console) — not
+>   text verbs.
+> * **It is not `:8001`.** These verbs are absent from that dispatch table.
+> * **[I] Two candidates.** The PPCS session (`-sessid %s`, `sesscmd upload_thread`,
+>   `sesscmd WriteToFile %s`), or **`:3576`** — which this repo records as *"connects, then clean
+>   EOF to everything"*, **exactly how a text protocol behaves when you connect and send nothing it
+>   recognises.** That is a hypothesis with an obvious cheap test and zero evidence behind it yet.
+>
+> ⚠️ 🔴 **`exec` and `writefile` on an unmapped channel is the highest-risk surface in this repo.**
+> Probing it means writing to a vendor port, and [a single stray byte to `:20202` has already
+> de-provisioned a camera on this network](security.md). **Lab unit only, never `icam365-01`, and
+> read `security.md` first.** Note also that if this surface *is* reachable unauthenticated, it is
+> a far more serious finding than the credential leak — `exec` exposes the machine.
 
 ---
 
@@ -313,7 +383,7 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 | 2 | **Live-reload vs reboot** — does `reloadcfg` or `TCI_CMD_SET_VOLUME` avoid the flash write? | whether volume is safe to change at all |
 | 3 | Which volume control is **operative** (ALSA selem vs TCI ioctl) — see the recorded tension | 1 and 2 |
 | 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? | HA transcode step |
-| 5 | **How to upload a file to `/tmp/VOICE/`** on 57.x | the whole integration |
+| 5 | **How to upload a file to `/tmp/VOICE/`** on 57.x — **[I]** likely the `CTP/1.0` `writefile` / `uploadfile` surface above; **which channel carries it is unknown** | the whole integration |
 | 6 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
 | 7 | Are the other ~35 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |
 
