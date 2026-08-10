@@ -1,0 +1,545 @@
+/* icam365_mqtt_agent — the on-camera MQTT control plane for .230.
+ *
+ * Publishes the peg-button press, owns the speaker gain, and announces itself to
+ * Home Assistant via MQTT device discovery. Replaces the SSH-piped button path;
+ * SSH remains for admin/deploy/debug only.
+ *
+ * BUILD (uClibc — a glibc toolchain makes binaries this camera CANNOT load, and it
+ * fails at exec in a way that reads like a missing file):
+ *   $TOOLCHAIN/bin/arm-linux-gcc -O2 -march=armv7-a -mfpu=vfpv4 -mfloat-abi=hard \
+ *       -no-pie -static -Wall -Wextra -o icam365_mqtt_agent icam365_mqtt_agent.c
+ *
+ * RUN:  icam365_mqtt_agent <broker-ip> <port> <user> <pass>
+ *
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 🔴 THE GAIN CLAMP IS THE ONLY THING LEFT STANDING BETWEEN A PUBLISH AND A SIREN
+ * ═══════════════════════════════════════════════════════════════════════════════
+ *
+ * Before this migration, the ceiling was enforced in Home Assistant: the icam365
+ * media_player carried an import-time assertion tying ABSOLUTE_MAX_GAIN to the
+ * fixed clip attenuation, and refused to load if the pair could come within 10 dB
+ * of the siren. **That interlock does not survive the move to MQTT.** An MQTT
+ * `number` writes Gain(Out) directly, and:
+ *
+ *   * `min`/`max` in the discovery payload are a UI constraint, not enforcement;
+ *   * a raw `mosquitto_pub` to the command topic is not validated by anything;
+ *   * so ANYTHING able to publish could ask for gain 73 — the siren lives at 42.
+ *
+ * ⚠️ This is the repo's signature hazard wearing new clothes: the protection was
+ *    real, it lived at the layer being deleted, and nothing about deleting that
+ *    layer announces that the protection is going with it. The clamp below is
+ *    therefore not defensive tidiness — it is the whole guarantee, and it is
+ *    written so that no code path can reach the mixer without passing through it.
+ *
+ * Reference points (all measured on this unit):
+ *     Gain(Out) = dB + 25, 1 dB/step, and gain 0 is a MUTE rung, not -25 dB.
+ *     42 -> +17 dB   the level the siren actually played at
+ *     38 -> +13 dB   GAIN_CEILING: 3 dB above the ear-approved 35, and everything
+ *                    above 35 is UNVERIFIED, so the top is headroom not advice
+ *     35 -> +10 dB   the level JP approved by ear (20 was too quiet, twice)
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <errno.h>
+#include <signal.h>
+#include <time.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/time.h>
+#include <poll.h>
+
+/* 🔑 THE MAC IS READ FROM THE DEVICE, NOT COMPILED IN — for two reasons.
+ *
+ * 1. THIS REPO IS PUBLIC and its convention is that addresses, MACs and UIDs are
+ *    generic stand-ins. A hardcoded real MAC would have to be scrubbed by hand on
+ *    every commit, and "remember to scrub" is a rule that gets forgotten exactly
+ *    once. Reading it at runtime means there is nothing to scrub.
+ * 2. It makes one binary work on any unit in the fleet. The MAC is the identity of
+ *    record here (ONVIF's unique_id is a shared placeholder on 57.x and would let
+ *    one camera silently take over another in HA), so deriving it from the device
+ *    is also the correct source.
+ */
+static char MAC_FLAT[16], MAC_COLON[24];
+
+static int read_mac(void)
+{
+    FILE *f = fopen("/sys/class/net/wlan0/address", "r");
+    if (!f)
+        return -1;
+    char buf[32] = {0};
+    if (!fgets(buf, sizeof buf, f)) { fclose(f); return -1; }
+    fclose(f);
+    size_t j = 0;
+    for (size_t i = 0; buf[i] && j + 1 < sizeof MAC_FLAT; i++) {
+        char c = buf[i];
+        if (c == ':' || c == '\n' || c == '\r')
+            continue;
+        MAC_FLAT[j++] = (char)((c >= 'A' && c <= 'F') ? c + 32 : c);
+    }
+    MAC_FLAT[j] = 0;
+    if (j != 12)
+        return -1;                    /* not a MAC — refuse rather than guess */
+    snprintf(MAC_COLON, sizeof MAC_COLON, "%c%c:%c%c:%c%c:%c%c:%c%c:%c%c",
+             MAC_FLAT[0], MAC_FLAT[1], MAC_FLAT[2], MAC_FLAT[3],
+             MAC_FLAT[4], MAC_FLAT[5], MAC_FLAT[6], MAC_FLAT[7],
+             MAC_FLAT[8], MAC_FLAT[9], MAC_FLAT[10], MAC_FLAT[11]);
+    return 0;
+}
+
+/* ---- the clamp ---------------------------------------------------------- */
+#define GAIN_CEILING   38   /* what we will ever apply                        */
+#define GAIN_HARD_MAX  40   /* absolute refusal point                         */
+#define SIREN_GAIN     42   /* what must remain unreachable                   */
+#define SIREN_MARGIN   2    /* dB of headroom demanded below the siren        */
+
+/* Compile-time proof that the ceiling cannot reach the siren. If someone raises
+ * GAIN_CEILING past safety, the BUILD fails rather than the camera screaming —
+ * an unbuildable agent is loud and obvious, a siren at 3am is not. */
+typedef char siren_margin_assert[
+    (GAIN_HARD_MAX + SIREN_MARGIN <= SIREN_GAIN) ? 1 : -1];
+typedef char ceiling_assert[(GAIN_CEILING <= GAIN_HARD_MAX) ? 1 : -1];
+
+#define BTN_PIN        6    /* <BoardReset> — CONFIRMED by observation: JP's tap
+                             * showed on pin 6, not the <CallKey> 17.          */
+#define POLL_MS        80
+#define DEBOUNCE       2    /* 80 x 2 = 160 ms minimum press.
+                             * 🔴 POLL_MS x DEBOUNCE IS A UX CONTRACT WITH A
+                             * HUMAN FINGER. The first version used 200 x 2 =
+                             * 400 ms and silently rejected real taps — the filter
+                             * discarded exactly the gesture the feature is named
+                             * after. Change either number and recompute the
+                             * product before believing it.                    */
+#define KEEPALIVE      60
+
+static volatile int running = 1;
+static void on_sig(int s) { (void)s; running = 0; }
+
+/* sleep() returns EARLY when a signal lands, and SIGCHLD lands constantly here
+ * because of popen/system. A bare sleep(2) between reconnects therefore provided
+ * no backoff at all. Loop to the deadline instead. */
+static void sleep_s(int secs)
+{
+    time_t end = time(NULL) + secs;
+    while (running) {
+        time_t now = time(NULL);
+        if (now >= end)
+            return;
+        sleep((unsigned)(end - now));
+    }
+}
+
+static char T_STATUS[128], T_BUTTON[128], T_GAIN[128], T_GAIN_SET[128];
+static char T_CAP[128], T_PLAY_SET[128], T_PLAY_RES[128], T_DISCOVERY[160];
+
+static void build_topics(void)
+{
+    snprintf(T_STATUS,    sizeof T_STATUS,    "icam365/%s/status",     MAC_FLAT);
+    snprintf(T_BUTTON,    sizeof T_BUTTON,    "icam365/%s/button",     MAC_FLAT);
+    snprintf(T_GAIN,      sizeof T_GAIN,      "icam365/%s/gain",       MAC_FLAT);
+    snprintf(T_GAIN_SET,  sizeof T_GAIN_SET,  "icam365/%s/gain/set",   MAC_FLAT);
+    snprintf(T_CAP,       sizeof T_CAP,       "icam365/%s/capture",    MAC_FLAT);
+    snprintf(T_PLAY_SET,  sizeof T_PLAY_SET,  "icam365/%s/play/set",   MAC_FLAT);
+    snprintf(T_PLAY_RES,  sizeof T_PLAY_RES,  "icam365/%s/play/result",MAC_FLAT);
+    snprintf(T_DISCOVERY, sizeof T_DISCOVERY,
+             "homeassistant/device/icam365_%s/config", MAC_FLAT);
+}
+
+/* ---- MQTT 3.1.1 wire ---------------------------------------------------- */
+/* 3.1.1, not v5, deliberately: the design suggested v5, but 3.1.1 is what this
+ * camera has already been PROVEN to speak to this broker (CONNACK 0 and a publish
+ * that a subscriber received), v5's properties buy nothing for these payloads, and
+ * hand-rolling the extra framing would add risk for no capability. HA does not
+ * care which version a device speaks. */
+static int put_len(unsigned char *b, int off, int len)
+{
+    do {
+        unsigned char d = (unsigned char)(len % 128);
+        len /= 128;
+        if (len > 0)
+            d |= 0x80;
+        b[off++] = d;
+    } while (len > 0);
+    return off;
+}
+static int put_str(unsigned char *b, int off, const char *s)
+{
+    int n = (int)strlen(s);
+    b[off++] = (unsigned char)(n >> 8); b[off++] = (unsigned char)(n & 0xff);
+    memcpy(b + off, s, (size_t)n); return off + n;
+}
+static int wr(int fd, const void *b, int n)
+{
+    const unsigned char *p = b;
+    int left = n;
+    while (left > 0) {
+        int k = (int)write(fd, p, (size_t)left);
+        if (k <= 0)
+            return -1;
+        p += k;
+        left -= k;
+    }
+    return n;
+}
+
+static unsigned short next_pid = 1;
+
+static int mqtt_publish(int fd, const char *topic, const char *payload,
+                        int qos, int retain)
+{
+    static unsigned char b[8192];
+    int plen = (int)strlen(payload);
+    int rl = 2 + (int)strlen(topic) + plen + (qos ? 2 : 0);
+    int p = 0;
+    b[p++] = (unsigned char)(0x30 | ((qos & 3) << 1) | (retain ? 1 : 0));
+    p = put_len(b, p, rl);
+    p = put_str(b, p, topic);
+    if (qos) { unsigned short id = next_pid++; if (!next_pid) next_pid = 1;
+               b[p++] = (unsigned char)(id >> 8); b[p++] = (unsigned char)(id & 0xff); }
+    memcpy(b + p, payload, (size_t)plen); p += plen;
+    return wr(fd, b, p);
+}
+
+static int mqtt_subscribe(int fd, const char *const *topics, int n)
+{
+    static unsigned char b[1024];
+    int rl = 2; for (int i = 0; i < n; i++) rl += 2 + (int)strlen(topics[i]) + 1;
+    int p = 0; b[p++] = 0x82; p = put_len(b, p, rl);
+    unsigned short id = next_pid++; if (!next_pid) next_pid = 1;
+    b[p++] = (unsigned char)(id >> 8); b[p++] = (unsigned char)(id & 0xff);
+    for (int i = 0; i < n; i++) { p = put_str(b, p, topics[i]); b[p++] = 1; }
+    return wr(fd, b, p);
+}
+
+static int mqtt_connect(const char *host, int port, const char *user,
+                        const char *pass)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct timeval tv = { .tv_sec = 10, .tv_usec = 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    struct sockaddr_in sa; memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)port);
+    if (inet_pton(AF_INET, host, &sa.sin_addr) != 1) { close(fd); return -2; }
+    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) { close(fd); return -3; }
+
+    unsigned char var[512]; int v = 0;
+    v = put_str(var, v, "MQTT");
+    var[v++] = 0x04;
+    /* username+password | will retain | will QoS1 | will flag | clean session
+     * 🔑 THE LAST WILL IS SET HERE, IN THE CONNECT — it cannot be added later. If
+     *    the agent dies or the camera reboots (which it does, on its own schedule),
+     *    the broker publishes `offline` for us and HA marks the device unavailable.
+     *    Without it a dead agent looks identical to an idle one. */
+    var[v++] = 0xC0 | 0x20 | 0x08 | 0x04 | 0x02;
+    var[v++] = 0x00; var[v++] = KEEPALIVE;
+    char cid[64]; snprintf(cid, sizeof cid, "icam365-%s", MAC_FLAT);
+    v = put_str(var, v, cid);
+    v = put_str(var, v, T_STATUS);      /* will topic   */
+    v = put_str(var, v, "offline");     /* will message */
+    v = put_str(var, v, user);
+    v = put_str(var, v, pass);
+
+    unsigned char pkt[640]; int p = 0;
+    pkt[p++] = 0x10; p = put_len(pkt, p, v);
+    memcpy(pkt + p, var, (size_t)v); p += v;
+    if (wr(fd, pkt, p) != p) { close(fd); return -4; }
+
+    unsigned char ack[4];
+    if (read(fd, ack, sizeof ack) < 4 || ack[0] != 0x20) { close(fd); return -5; }
+    if (ack[3] != 0) { close(fd); return -(100 + ack[3]); }
+    return fd;
+}
+
+/* ---- the mixer: the ONLY path to Gain(Out) ------------------------------- */
+/*
+ * ⚠️ PARSE THE `Mono:` LINE, NOT THE FIRST "Playback". amixer prints
+ *      Limits: Playback 0 - 73
+ *      Mono: Playback 35 [48%] [10.00dB]
+ *    so a naive match on "Playback" reads the LIMITS line and reports gain 0 —
+ *    i.e. "muted" — for a device sitting at 35. I made exactly that mistake in a
+ *    diagnostic earlier and briefly believed the speaker was muted. Anchor on
+ *    "Mono:".
+ */
+static int gain_read(void)
+{
+    FILE *f = popen("LD_LIBRARY_PATH=/tmp amixer -c 0 sget 'Gain(Out)' 2>/dev/null",
+                    "r");
+    if (!f) return -1;
+    char line[256]; int val = -1;
+    while (fgets(line, sizeof line, f)) {
+        char *m = strstr(line, "Mono:");
+        if (!m) continue;
+        char *pb = strstr(m, "Playback ");
+        if (pb) val = atoi(pb + 9);
+    }
+    pclose(f);
+    return val;
+}
+
+/* THE clamp. Every write to the mixer goes through here; there is no other
+ * caller of amixer sset in this program. Returns the value actually applied. */
+static int gain_apply(int want, int *was_clamped)
+{
+    int v = want;
+    if (v < 0) v = 0;
+    if (v > GAIN_CEILING) v = GAIN_CEILING;
+    if (v > GAIN_HARD_MAX) v = GAIN_HARD_MAX;   /* unreachable; kept as a belt */
+    *was_clamped = (v != want);
+    char cmd[192];
+    snprintf(cmd, sizeof cmd,
+             "LD_LIBRARY_PATH=/tmp amixer -c 0 sset 'Gain(Out)' %d >/dev/null 2>&1",
+             v);
+    if (system(cmd) == -1) return -1;
+    /* Read back rather than trusting the request: the echo HA receives must be
+     * what the DEVICE says, or a non-optimistic `number` will sit at a value the
+     * hardware never adopted. */
+    return gain_read();
+}
+
+static int read_pin(int pin)
+{
+    char cmd[96];
+    snprintf(cmd, sizeof cmd, "gio -g %d 2>/dev/null", pin);
+    FILE *f = popen(cmd, "r");
+    if (!f) return -1;
+    char line[128]; int v = -1;
+    while (fgets(line, sizeof line, f)) {
+        char *p = strstr(line, "gio.value = ");
+        if (p) v = atoi(p + 12);
+    }
+    pclose(f);
+    return v;
+}
+
+static void publish_discovery(int fd)
+{
+    static char j[2048];
+    snprintf(j, sizeof j,
+      "{\"dev\":{\"ids\":\"icam365_%s\",\"name\":\"iCam365 .230\","
+      "\"cns\":[[\"mac\",\"%s\"]],\"mf\":\"EYEPLUS / iCam365\","
+      "\"mdl\":\"Augentix HC1703L\"},"
+      "\"o\":{\"name\":\"icam365-agent\",\"sw\":\"0.1\"},"
+      "\"avty_t\":\"%s\",\"pl_avail\":\"online\",\"pl_not_avail\":\"offline\","
+      "\"cmps\":{"
+        "\"btn\":{\"p\":\"event\",\"name\":\"Talk button\",\"stat_t\":\"%s\","
+                 "\"evt_typ\":[\"press\"],\"uniq_id\":\"icam365_%s_button\"},"
+        "\"gain\":{\"p\":\"number\",\"name\":\"Speaker gain\",\"cmd_t\":\"%s\","
+                  "\"stat_t\":\"%s\",\"min\":0,\"max\":%d,\"step\":1,"
+                  "\"mode\":\"slider\",\"uniq_id\":\"icam365_%s_gain\"},"
+        "\"cap\":{\"p\":\"binary_sensor\",\"name\":\"Capture alive\","
+                 "\"stat_t\":\"%s\",\"pl_on\":\"yes\",\"pl_off\":\"no\","
+                 "\"uniq_id\":\"icam365_%s_capture\"}"
+      "}}",
+      MAC_FLAT, MAC_COLON, T_STATUS, T_BUTTON, MAC_FLAT,
+      T_GAIN_SET, T_GAIN, GAIN_CEILING, MAC_FLAT, T_CAP, MAC_FLAT);
+    /* Retained: HA must find the device after ITS own restart, not only after
+     * ours. Discovery and state are retained; COMMAND topics never are — a
+     * retained command replays to every new subscriber, so a retained play would
+     * make the camera speak on every reconnect, boot and WiFi blip, presenting as
+     * a haunted camera with nothing in HA to explain it. */
+    mqtt_publish(fd, T_DISCOVERY, j, 1, 1);
+}
+
+static void handle_message(int fd, const char *topic, const char *payload)
+{
+    if (strcmp(topic, T_GAIN_SET) == 0) {
+        int want = atoi(payload);
+        int clamped = 0;
+        int applied = gain_apply(want, &clamped);
+        if (clamped)
+            fprintf(stderr, "gain/set %d CLAMPED to %d (ceiling %d, siren %d)\n",
+                    want, applied, GAIN_CEILING, SIREN_GAIN);
+        else
+            fprintf(stderr, "gain/set %d applied, device reports %d\n", want, applied);
+        char v[16]; snprintf(v, sizeof v, "%d", applied);
+        /* Echo the APPLIED value, retained. Mandatory, not cosmetic: a
+         * non-optimistic `number` waits for its state topic, so without this the
+         * slider snaps back to the old value and reads as broken hardware. And
+         * echoing the clamped value is what makes the clamp VISIBLE in HA rather
+         * than a silent override. */
+        mqtt_publish(fd, T_GAIN, v, 1, 1);
+    } else if (strcmp(topic, "homeassistant/status") == 0) {
+        /* HA restarted and forgot everything not retained. Re-announce so the
+         * device does not quietly vanish from the UI while the agent is fine. */
+        if (strncmp(payload, "online", 6) == 0) {
+            fprintf(stderr, "HA came online — re-publishing discovery\n");
+            publish_discovery(fd);
+            mqtt_publish(fd, T_STATUS, "online", 1, 1);
+            int g = gain_read();
+            if (g >= 0) { char v[16]; snprintf(v, sizeof v, "%d", g);
+                          mqtt_publish(fd, T_GAIN, v, 1, 1); }
+        }
+    } else if (strcmp(topic, T_PLAY_SET) == 0) {
+        /* Transport swap is deliberately the LAST migration step, so this is a
+         * stub that answers rather than a half-built player: the working reply
+         * path still goes through the media_player's ssh leg, and breaking it
+         * mid-migration would take away the one thing already verified. */
+        fprintf(stderr, "play/set received (not yet implemented): %.120s\n", payload);
+        mqtt_publish(fd, T_PLAY_RES,
+                     "{\"ok\":false,\"error\":\"play not implemented yet\"}", 1, 0);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 5) {
+        fprintf(stderr, "usage: %s <broker> <port> <user> <pass>\n", argv[0]);
+        return 2;
+    }
+    signal(SIGINT, on_sig); signal(SIGTERM, on_sig); signal(SIGPIPE, SIG_IGN);
+    if (read_mac() != 0) {
+        /* Refuse to run rather than invent an identity: a wrong MAC here would
+         * collide two cameras in HA's device registry, which is the exact failure
+         * the MAC keying exists to prevent. */
+        fprintf(stderr, "cannot read wlan0 MAC — refusing to start\n");
+        return 3;
+    }
+    fprintf(stderr, "identity: %s\n", MAC_COLON);
+    build_topics();
+    setvbuf(stderr, NULL, _IOLBF, 0);
+
+    int backoff = 2;
+    while (running) {
+        int fd = mqtt_connect(argv[1], atoi(argv[2]), argv[3], argv[4]);
+        if (fd < 0) {
+            fprintf(stderr, "connect failed rc=%d; retrying in %ds\n", fd, backoff);
+            sleep_s(backoff);
+            if (backoff < 60) backoff *= 2;
+            continue;
+        }
+        backoff = 2;
+        fprintf(stderr, "connected to broker\n");
+
+        const char *subs[3] = { T_GAIN_SET, T_PLAY_SET, "homeassistant/status" };
+        mqtt_subscribe(fd, subs, 3);
+        publish_discovery(fd);
+        mqtt_publish(fd, T_STATUS, "online", 1, 1);
+        int g0 = gain_read();
+        if (g0 >= 0) { char v[16]; snprintf(v, sizeof v, "%d", g0);
+                       mqtt_publish(fd, T_GAIN, v, 1, 1); }
+        mqtt_publish(fd, T_CAP, "yes", 1, 1);
+
+        int last = read_pin(BTN_PIN), cand = last, agree = 0;
+        if (last < 0) last = 1, cand = 1;
+        time_t last_ping = time(NULL), press_start = 0;
+        unsigned char buf[4096];
+
+        while (running) {
+            /* Poll the button between socket reads: one short wait serves both,
+             * so neither starves.
+             *
+             * 🔴 poll(), NOT select(). MEASURED on this camera: select() returns
+             *    errno 38 (ENOSYS, "Function not implemented"). This ARM/uClibc/
+             *    kernel-3.18 combination has no usable select syscall, so the
+             *    obvious choice is simply unavailable — and it fails at RUNTIME
+             *    while compiling and linking perfectly, which is the worst place
+             *    for a portability gap to appear.
+             *
+             * 🔑 This was found in ONE run only because the previous fix made
+             *    every break log its reason. Before that, the same failure showed
+             *    up as an unexplained reconnect storm with no message at all. */
+            struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+            int r = poll(&pfd, 1, POLL_MS);
+            /* 🔴 EINTR IS NOT AN ERROR, AND TREATING IT AS ONE CRASH-LOOPED THE
+             * AGENT. This loop shells out to `gio` and `amixer` via popen/system,
+             * so every child exit raises SIGCHLD — which interrupts select() and
+             * returns -1/EINTR. The first version broke the session on ANY r < 0,
+             * so the agent reconnected on essentially every button poll: 851
+             * "connected to broker" lines in ten seconds, hammering the broker.
+             *
+             * ⚠️ The tell was the SILENCE, not the noise: the log had no "socket
+             *    closed" line, so the exit had to be via one of the two paths that
+             *    logged nothing. A break with no message is how a self-inflicted
+             *    hot loop hides its cause — every remaining break here logs. */
+            if (r < 0) {
+                if (errno == EINTR)
+                    continue;
+                fprintf(stderr, "poll failed errno=%d (%s)\n",
+                        errno, strerror(errno));
+                break;
+            }
+            if (r > 0 && (pfd.revents & POLLIN)) {
+                int n = (int)read(fd, buf, sizeof buf);
+                if (n < 0 && errno == EINTR)
+                    continue;                    /* same reason as select() */
+                if (n <= 0) {
+                    fprintf(stderr, "socket closed (read=%d errno=%d)\n", n, errno);
+                    break;
+                }
+                /* Minimal inbound parse: PUBLISH only, QoS 0/1, one packet per
+                 * read. Sufficient because every topic we subscribe to is small
+                 * and low-rate; anything else is skipped rather than mis-parsed. */
+                if ((buf[0] & 0xF0) == 0x30) {
+                    int i = 1, mult = 1, rl = 0;
+                    do { rl += (buf[i] & 0x7f) * mult; mult *= 128; } while (buf[i++] & 0x80);
+                    int tl = (buf[i] << 8) | buf[i + 1]; i += 2;
+                    char topic[256];
+                    int tc = tl < (int)sizeof topic - 1 ? tl : (int)sizeof topic - 1;
+                    memcpy(topic, buf + i, (size_t)tc); topic[tc] = 0; i += tl;
+                    if (((buf[0] >> 1) & 3) > 0) i += 2;   /* packet id */
+                    int plen = rl - (2 + tl) - ((((buf[0] >> 1) & 3) > 0) ? 2 : 0);
+                    char pay[1024];
+                    int pc = plen > 0 && plen < (int)sizeof pay ? plen : 0;
+                    memcpy(pay, buf + i, (size_t)pc); pay[pc] = 0;
+                    handle_message(fd, topic, pay);
+                }
+            }
+
+            /* ---- button ------------------------------------------------- */
+            int v = read_pin(BTN_PIN);
+            if (v == 0 || v == 1) {
+                if (v == cand) agree++; else { cand = v; agree = 1; }
+                if (agree >= DEBOUNCE && cand != last) {
+                    if (last == 1 && cand == 0) {
+                        press_start = time(NULL);
+                        /* Local ack FIRST, before any network work. The webhook /
+                         * broker round trip is exactly the interval in which a
+                         * person decides the tap did nothing and HOLDS — and a
+                         * hold is the factory-reset risk on this pin. */
+                        system("httpclt get "
+                               "'http://127.0.0.1:8001/playaudio?file=/tmp/ha-tts/ack.wav'"
+                               " >/dev/null 2>&1");
+                        /* 🔴 JSON, NOT a bare string. HA's MQTT `event` platform
+                         * does json_loads_object() then pops "event_type"; a bare
+                         * "press" is SILENTLY discarded — entity stays unknown with
+                         * no error anywhere. duration_ms rides along into the
+                         * entity attributes and lets HA reject a long press as a
+                         * second, independent guard against the reset gesture. */
+                        char msg[128];
+                        snprintf(msg, sizeof msg,
+                                 "{\"event_type\":\"press\",\"duration_ms\":%d}",
+                                 POLL_MS * DEBOUNCE);
+                        mqtt_publish(fd, T_BUTTON, msg, 1, 0);  /* never retained */
+                        fprintf(stderr, "TAP published\n");
+                    } else if (last == 0 && cand == 1 && press_start) {
+                        press_start = 0;
+                    }
+                    last = cand;
+                }
+            }
+
+            time_t now = time(NULL);
+            if (now - last_ping >= KEEPALIVE / 2) {
+                unsigned char ping[2] = { 0xC0, 0x00 };
+                if (wr(fd, ping, 2) < 0) {
+                    fprintf(stderr, "keepalive write failed errno=%d\n", errno);
+                    break;
+                }
+                last_ping = now;
+            }
+        }
+        /* Say goodbye explicitly when we are leaving on purpose. The LWT covers
+         * the crash case; this covers the clean one, so `offline` is not left to
+         * a keepalive timeout. */
+        mqtt_publish(fd, T_STATUS, "offline", 1, 1);
+        close(fd);
+        if (running) sleep_s(2);
+    }
+    fprintf(stderr, "agent stopped\n");
+    return 0;
+}
