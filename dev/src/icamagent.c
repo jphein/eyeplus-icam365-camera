@@ -555,15 +555,17 @@ static void page(int fd)
 
     /* controls */
     sendz(fd, "<div class=c><h2>Controls</h2>"
-              "<button onclick=\"ptz(0)\">&#8592; left</button>"
-              "<button onclick=\"ptz(2)\">&#8593; up</button>"
-              "<button onclick=\"ptz(3)\">&#8595; down</button>"
-              "<button onclick=\"ptz(1)\">&#8594; right</button>"
+              "<div class=sub style='margin-bottom:8px'>press &amp; hold to move, release to stop</div>"
+              "<button onmousedown=\"hold(7)\" onmouseup=\"stp()\" onmouseleave=\"stp()\" ontouchstart=\"tch(event,7)\" ontouchend=\"stp()\">&#8592; left</button>"
+              "<button onmousedown=\"hold(3)\" onmouseup=\"stp()\" onmouseleave=\"stp()\" ontouchstart=\"tch(event,3)\" ontouchend=\"stp()\">&#8593; up</button>"
+              "<button onmousedown=\"hold(1)\" onmouseup=\"stp()\" onmouseleave=\"stp()\" ontouchstart=\"tch(event,1)\" ontouchend=\"stp()\">&#8595; down</button>"
+              "<button onmousedown=\"hold(6)\" onmouseup=\"stp()\" onmouseleave=\"stp()\" ontouchstart=\"tch(event,6)\" ontouchend=\"stp()\">&#8594; right</button>"
               "<button onclick=\"location.reload()\">&#8635; re-probe</button>"
               "<div class=sub style='margin-top:10px'>"
-              "PTZ has <b>no position feedback, no presets and no home</b> &mdash; every move is "
-              "permanent and unverifiable. IR-cut is deliberately absent: driving <b>both</b> pins of "
-              "the pair latches the filter to the wrong side, and the pin numbers differ per board."
+              "Hold to move, release to stop. Verified vendor map (:8001): &#8592;=act7 "
+              "&#8594;=act6 &#8593;=act3 &#8595;=act1, stop=act0 (continuous drive). No position "
+              "feedback, no presets, no home. IR-cut is deliberately absent: driving <b>both</b> "
+              "pins of the pair latches the filter to the wrong side, and pin numbers differ per board."
               "</div></div>");
 
     sendz(fd, "<div class=c><h2>Raw</h2><div class=sub>"
@@ -580,7 +582,8 @@ static void page(int fd)
               "im.onerror=function(){nt.textContent='no JPEG on this unit \\u2014 :8001/snapshot returns 501 on 47.x, by design (RTSP only)';im.style.display='none'};"
               "im.onload=function(){nt.textContent='/snapshot on :8001'};"
               "im.src='http://'+h+':8001/snapshot?'+Date.now();"
-              "function ptz(a){fetch('http://'+h+':8001/ptzctrl?act='+a).catch(function(){});}"
+              "function pz(a){fetch('http://'+h+':8001/ptzctrl?act='+a).catch(function(){});}"
+              "function hold(a){pz(a);}function stp(){pz(0);}function tch(e,a){e.preventDefault();pz(a);}"
               "</script>");
 }
 
