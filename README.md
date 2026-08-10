@@ -1279,3 +1279,14 @@ Addresses, SSIDs, MACs and device UIDs throughout this repo are **generic stand-
 structure and the findings are real; only the identifiers are substituted, so the repo can be
 published without further work. **Credentials are never recorded here at all**, including the
 one the cameras leak.
+
+> 🔑 **An unexpected second benefit, observed 2026-08-10.** The rule forces you to describe a
+> *mechanism* where you would otherwise have named a host — and **a transient observation often does
+> not survive that generalisation.** A "the `<x>` domain does not resolve" note, written up as
+> *"a dead engine still returns `200`"*, stayed true after the DNS blip that produced it had ended;
+> the specific version would have become a false claim about the network. **The scrub caught an
+> error it was not aimed at**, because it inserts a step between observing and publishing.
+>
+> ⚠️ **Note the trade, though — it buys accuracy at the cost of specificity.** That is the right
+> exchange for a durable public reference and **the wrong one for an incident log**, where the
+> host and the timestamp *are* the content. Keep those in `notes/` or outside the repo.

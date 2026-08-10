@@ -518,6 +518,35 @@ LD_LIBRARY_PATH=/tmp amixer -c 0 sset 'Gain(Out)' 8      # 42 -> 8
 > boot-time value into the value the device actually lives at. **Check how often a device restarts
 > before deciding a boot-time setting is the weak one.**
 
+> ### 🔴 The consequence for any UI: **a slider and the hardware silently diverge across a reboot**
+>
+> A controller that reads the device's gain **when the controller starts** — rather than when the
+> *camera* starts — will keep displaying the last value it read. After a self-reboot the hardware
+> reverts to `voice_volume` while **the slider still shows the ear-approved number.** **[M]**
+>
+> 🔴 **The only symptom is "it sounds wrong", next to a control that looks perfectly right.** Nothing
+> errors. Nothing logs. The UI is not merely stale — **it is actively asserting a value that is no
+> longer true.**
+>
+> ✅ **The fix, and the principle under it: re-assert INTENT on every reconnect.** The controller —
+> not the camera — is the record of what the user *wanted*, and it survives the reboot that clears
+> the device. So on every reconnect, **push the intended level back onto the mixer** rather than
+> reading the device and believing it.
+>
+> ⚠️ **Do it unconditionally, not cleverly.** Because [a scheduled reboot is only one of several
+> self-restart paths](#-a-live-gainout-change-is-undone-on-a-schedule--the-camera-reboots-itself),
+> **you cannot reason about *when* recovery is needed — only that it will be.** Detecting reboots is
+> strictly harder than just re-asserting every time, and it fails in the direction of silence.
+>
+> 🔑 **Two failures that share a trigger should share a recovery.** The reboot takes out the volume
+> *and* anything staged in `/tmp` at the same moment. Recovering them as separate concerns means
+> fixing one, shipping, and leaving the other — **so make the reconnect one event that restores
+> everything the reboot removed.**
+>
+> ✅ **Rank the steps inside it by failure class, not by order of discovery:** a volume that fails to
+> re-assert is a **degradation**; a control path that fails to restore is an **outage**. Best-effort
+> the former so it can never block the latter.
+
 ⚠️ **Still unestablished: whether the 74 steps are *audibly* graded**, or distinguishable
 neighbour-to-neighbour. A dB scale that reads linear is not proof the DAC delivers it linearly.
 **Verify by ear before exposing all 74 to a user.**

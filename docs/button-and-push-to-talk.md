@@ -228,6 +228,13 @@ button, the watcher and the webhook.**
 >
 > ⚠️ **And the same reboot re-applies `voice_volume`**, so a calibrated live volume is reverted on
 > the same cycle. **Both failures land at once, on a schedule, with no log connecting them.**
+>
+> ✅ **So make the reconnect ONE event that restores everything the reboot removed** — re-push the
+> watcher, re-push the ack clip, restart the process, **and re-assert the intended volume.**
+> [The reasoning and the failure-class ordering are in
+> audio-media.md](audio-media.md#-the-consequence-for-any-ui-a-slider-and-the-hardware-silently-diverge-across-a-reboot).
+> 🔑 **Two failures that share a trigger should share a recovery** — recovering them separately means
+> fixing one, shipping, and leaving the other.
 
 ### 🔑 Why tap-only, recorded so the reasoning survives the decision
 
