@@ -217,6 +217,44 @@ than the others:
 someone has read, and 57.x's third path was found only today. Name your builds anything else.
 See [`../docs/root-access.md`](../docs/root-access.md).
 
+## 🔴 Manual restart of the MQTT agent — the fallback, written down BEFORE it is needed
+
+Reboot-persistence is deliberately **not** installed yet (see
+`scripts/bak/custom_pre_init.sh`, staged and undeployed). Until it is, **the agent does
+not survive a camera reboot OR a crash**, and recovery is this manual restart.
+
+🔑 **This is written down while nobody needs it, on purpose.** The decision to defer
+persistence rests on "recovery is just a one-line restart" — and a fallback that has never
+been written down is not a fallback, it is a reconstruction performed under pressure by
+whoever is available. That is the moment to be handed a landmine, not to find one.
+
+```sh
+# 1. Is it actually dead? `ps | grep`, never `pidof` — see the `which` LIES section.
+#    The bracket stops the pattern matching its own grep.
+ps | grep '[i]cam365_mqtt'
+
+# 2. Restart it. Credentials are passed as ARGV, fetched in-session, and never written
+#    to this repo or to the camera.
+nohup /tmp/icam365_mqtt_agent <broker> <port> <user> <pass> \
+      </dev/null >>/tmp/icam365-agent.log 2>&1 &
+
+# 3. Verify by EFFECT, not by the absence of an error: the agent publishes `online`
+#    retained to its status topic, so HA's entities come back available within seconds.
+#    A silent process that never connected looks identical to a working one from here.
+```
+
+⚠️ **Three traps, each already documented elsewhere on this page and each fatal here:**
+
+| trap | consequence |
+|---|---|
+| **`setsid` instead of `nohup`** | the obvious detach idiom **kills the agent you just started**. `setsid` is absent; `nohup` is present. |
+| **`/tmp` is tmpfs** | after a reboot the binary is GONE, not merely stopped. Step 2 fails with "not found" and reads like a path error. Re-push the binary first. |
+| **the clips are gone too** | `/tmp/ha-tts/ack.wav` and `nope.wav` vanish with the same reboot. The tap still works and the local beep silently does not, which reads to the person standing there as a **dead button**. |
+
+🔑 So after a **reboot** the recovery is three artefacts, not one — binary, ack clip, nope
+clip — which is exactly why the staged boot hook stages all three. After a **crash**, only
+step 2 is needed, because tmpfs still holds them.
+
 ## What's here
 
 | | |
