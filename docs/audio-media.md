@@ -135,11 +135,17 @@ backchannel negotiated.
 ## ✅ Microphone — it is the RTSP audio track
 
 ```
-rtsp://<cam>:554/0/av0     H.265 video + pcm_alaw (G.711 A-law), 8000 Hz, mono, 40 ms ptime
+rtsp://<cam>:554/0/av0     1080p  H.265 + pcm_alaw (G.711 A-law), 8000 Hz, mono, 40 ms ptime
+rtsp://<cam>:554/0/av1     640×360 H.265 + THE SAME AUDIO TRACK
 ```
 
 Always on, no auth, no mute control found. **[M]** The mic needs no vendor channel — it is simply
-the second track. See [driving-the-camera.md](driving-the-camera.md) for the vendor-channel audio
+the second track.
+
+✅ **Use the substream for mic-only work.** `/0/av1` carries an identical `pcm_alaw / 8000 Hz /
+mono / 64 kb/s` track alongside 640×360 video — **the same audio at 1/9 the pixels.** **[M]** (both
+probed with `-rtsp_transport tcp`). You do **not** need to pull 1080p to get the microphone, and
+[the substream is the better stream on these units anyway](../README.md#specifications). See [driving-the-camera.md](driving-the-camera.md) for the vendor-channel audio
 frames, which are a *different* source from this track.
 
 ---
@@ -201,11 +207,103 @@ idiom**, the same shape as the `hwcfg.ini` / `image.ini` / `ptz.cfg` patch paths
 > [imaging-controls.md](imaging-controls.md) and `notes/` before using it. **For TTS, you do not
 > need it at all: render to `/tmp/VOICE/` and accept that it is ephemeral.**
 
+> ### 🔴 RETRACTED 2026-08-10: "`/home` is `rw`, so use it for a persistent clip library"
+>
+> **`/home` is far too small, and it is not empty space — it is the unit's provisioning state.**
+>
+> | | |
+> |---|---|
+> | `/dev/mtdblock4` on `/home` | **384.0 K total, ~156.0 K free** **[M]** |
+> | What lives there | `devParam.dat`, `extraParam.dat`, `wpa_supplicant.conf` — **the unit's identity and WiFi config** |
+> | 156 K as audio | **~19 seconds** of 8 kHz A-law, total |
+> | `VOICE.tgz` itself | **189,121 bytes ≈ 185 K** — 🔴 **larger than the free space** |
+>
+> 🔑 **So the vendor staging path above may not even fit.** Dropping a replacement `VOICE.tgz` in
+> `/home` needs ~185 K free and the measured unit has ~156 K. **Check `df` before trying it**, and
+> understand that filling `/home` competes with **the camera's own writes to its provisioning
+> files** — on a device this repo already documents as [deleting its own WiFi config](provisioning.md).
+>
+> ✅ **The 384 K figure is independently corroborated**: the archived flash layout gives mtd4
+> (`home`) as `0x60000` = exactly 384 KiB. **[S]** Two units, two methods, same number.
+>
+> **Use `/tmp` for clips.** It is a tmpfs with ~28.5 M free **[M]**, it self-heals on reboot, and it
+> costs no flash wear. ⚠️ tmpfs shares RAM with the running system, **so any cache there needs a
+> size cap** — an unbounded TTS cache on a 64 MB device is a slow memory leak.
+
 ⚠️ **Do not assume `/tmp/VOICE/alarm.wav` exists.** The factory script's example path names a clip
 that is **not in this unit's `VOICE.tgz`** (11 clips: `AddSuccess`, `ConnectFail`, `NoId`,
 `PasswordError`, `Reset`, `RouterConnect`, `ServerConnect`, `UpgradeSuccess`, `WaitWifiConfig`,
 `WiredAdd`, `WiredConnect` — no `alarm.wav`). `p2pcam` references many more clip names than any
 one unit ships. **List `/tmp/VOICE/` on the actual camera before hardcoding a path.** **[M]**
+
+---
+
+## 🔑 The shell surface — check `busybox --list`, never POSIX
+
+Anything that stages a clip runs shell commands on the camera, and **this busybox is missing
+applets you will absolutely reach for.**
+
+| Absent | Present |
+|---|---|
+| 🔴 **`stat`, `wc`, `pidof`, `cut`** | `ls`, `awk`, `md5sum`, `find`, `sed`, `grep`, `head`, `tail`, `sort`, `tr`, `dd`, `df`, `date`, `touch`, `mkdir`, `telnetd` |
+
+✅ **Measured on the live unit and independently corroborated against the archived dump — all 20
+checks agree, on two different units.** **[M]/[S]** So this is a firmware-family property, not a
+per-unit quirk.
+
+> ### ⚠️ `stat` is a trap with teeth, and it is the same trap as the mixer one
+>
+> **`stat -c %s <file>` fails to STDERR while still producing empty stdout.** A caller that reads
+> stdout sees `""` and concludes **"file absent"** — so a size-based upload cache **never hits**,
+> re-pushes every clip forever, and **every individual operation still reports success.** Nothing
+> errors. It just quietly does the slow thing.
+>
+> 🔑 **This is the `amixer` near-miss again in a different costume**: a *missing tool* and an
+> *absent thing* produce the same-looking nothing, and the nothing looks like a fact about the
+> device. Use `ls -l` + `awk` for sizes, and **check every remote command against
+> `busybox --list` rather than against what POSIX says exists.**
+
+### ⚠️ The SSH access surface is INSTALLED, not stock — scope this carefully
+
+The units this project drives carry hooks JP installed. **Stock firmware does not have them**, and
+the archived dump proves the difference: **[S]**
+
+| | Hook-carrying unit **[M]** | Stock archived unit **[S]** |
+|---|---|---|
+| `/root` | **bind mount of `/bak/root`** (`mount -o bind /bak/root /root`) | ❌ no bind mount anywhere in `start.sh` |
+| `/bak/custom_pre_init.sh` | present, carries the hook | ❌ absent — stock has only `custom_init.sh` (GPIO setup) |
+| dropbear `:2222` block | **3 copies** (start.sh) + 1 in `custom_pre_init.sh` | **exactly 1 copy** |
+| `telnetd :2323` recovery | present | ❌ absent |
+
+**Three consequences, each of which has a sharp edge:**
+
+* 🔴 **`authorized_keys` physically lives on the `ro` jffs2 boot partition** (`/bak/root/.ssh/`),
+  because `/root` is a bind mount. **Adding an SSH key is a `/bak` FLASH WRITE** — remount rw,
+  write, `sync`, remount ro — on a device whose firmware-flash trigger sits in `p2pcam`'s exit path.
+* ✅ **You can rehearse the whole change with ZERO flash writes**: bind-mount a `/tmp` copy over
+  `/root`, verify the key works, then commit for real. **This is the pattern to use** — it converts
+  an irreversible flash write into a dry run. **[M]**
+* ⚠️ **The hook installer is not idempotent.** Three copies of the dropbear block have already
+  accumulated where stock has one. It is harmless — later dropbears just fail to bind `:2222` — but
+  **a fourth copy is one re-run away**, and "harmless accumulation" is how a file becomes
+  unreadable. Fix the installer before running it again.
+
+**Recovery net if SSH is ever lost:** the unauthenticated `busybox telnetd` on **`:2323`** — on
+hook-carrying units only. 🔴 That is also an *unauthenticated root shell on the camera VLAN*; it is
+a deliberate rescue hatch, not a feature, and it belongs in the [security](security.md) picture.
+
+### 🔑 SSH key type: use **ECDSA (nistp256)**
+
+Dropbear `2016.74` **does accept ECDSA user keys** — measured from OpenSSH 10.3p1. **[M]**
+
+This is worth stating plainly because [root-access.md](root-access.md) correctly records that
+**ed25519 user keys are unusable** on this dropbear, which leaves the impression that SHA-1
+`ssh-rsa` is the only option. **It is not** — and `ssh-rsa` is a **time bomb**: OpenSSH has disabled
+it by default since 8.8 and keeps deprecating it further, so an `ssh-rsa` channel **works today and
+dies silently on a client upgrade**, with the failure landing on whatever depends on it.
+
+**Prefer ECDSA for the fleet.** ✅ It is the only choice here that is both accepted by the device
+today and not scheduled for removal by the client.
 
 ---
 
@@ -307,6 +405,20 @@ first.** You add a speaker entity and a camera disappears, with nothing in any l
 This applies to a speaker `media_player` exactly as it applies to a camera entity. **A new entity
 type is a new chance to make the same mistake.**
 
+> ### ⚠️ Scope note for HA: on a **YAML platform**, `DeviceInfo` is inert
+>
+> **Measured:** a YAML-platform entity's registry row has **`device_id: None`**. A YAML platform
+> has no config entry, and HA only creates a **device** row for an entity whose platform carries
+> one — so `DeviceInfo` / `CONNECTION_NETWORK_MAC` on such an entity **does nothing**. **[M]**
+>
+> ✅ **The safety property still holds**, because `unique_id` is derived from the real MAC and that
+> is what HA de-duplicates on. **But "MAC-keyed in the device registry" would be an overclaim** —
+> there is no device row to key. **A real device row requires a config flow.**
+>
+> 🔑 The rule above is unchanged; only the *mechanism* is narrower than it looks. Setting
+> `DeviceInfo` and assuming it protects you is exactly the sort of "configured, therefore working"
+> reasoning [this repo keeps having to unlearn](method.md).
+
 ---
 
 ## Home Assistant integration shape — a **native** icam365 `media_player` **[I]**
@@ -340,14 +452,23 @@ directly rather than onto `voice_volume`, and it does not depend on that fit at 
 * **Content-address the rendered clip.** HA already caches the TTS render by content, so naming the
   staged file by hash lets a repeated phrase skip both the transcode and the upload. (Also an HA
   fact, not a camera one.)
-* ✅ **Staging transport: SSH.** `cat > /tmp/VOICE/<hash>.wav` over an SSH channel from HA works and
+* ✅ **Staging transport: SSH.** `cat > /tmp/<dir>/<hash>.wav` over an SSH channel from HA works and
   is the path the integration uses. **[M]** (measured by the HA-side work, not on this page). See
-  [root-access.md](root-access.md) for how shell access is obtained.
-  ⚠️ **Remember `/tmp/VOICE` is a tmpfs** — a staged clip is gone after a power cut, so the uploader
-  must be able to re-push on demand rather than assuming a clip is still there.
+  [root-access.md](root-access.md) for how shell access is obtained, and **use an ECDSA key** — see
+  the shell-surface section above.
+  ⚠️ **Stage under `/tmp`, not `/home`** — `/home` is 384 K with ~156 K free and holds the unit's
+  provisioning state. `/tmp` is a tmpfs with ~28.5 M free, **but cap the cache**: it is RAM.
+  ⚠️ **A staged clip is gone after a power cut**, so the uploader must re-push on demand rather than
+  assume the file is still there — and **do not size-check it with `stat`**, which is absent.
   🔴 **Do not reach for the `CTP/1.0` `writefile` surface below for this.** It is *not* the
   integration path, and probing it is a write to an unmapped vendor port.
 * **One toucher.** A `media_player` polling a camera is another agent touching that device.
+* ⚠️ **`/api/tts_get_url` returns `200` and a plausible URL for a completely broken TTS engine.**
+  It does not synthesise — the engine renders **lazily on first fetch** — so a dead engine looks
+  healthy right up until something fetches the clip and gets a bare `500`. **[M]** 🔑 **Health-check
+  the engine by fetching a clip, never by calling `tts_get_url`.** This is the repo's own
+  *"a `200` means parsed, not honoured"* rule reappearing on the Home Assistant side of the wire —
+  **verify effects, not statuses, in both directions.**
 
 > ### ⚠️ The Anyka speaker component is NOT a template for this
 >
@@ -462,8 +583,17 @@ Live-camera measurements — the `playaudio` confirmation, the exclusive ALSA de
 whole `Gain(Out)` / `LD_LIBRARY_PATH` volume resolution — were taken this session on a single 57.x
 unit **by its sole toucher**, one agent at a time throughout.
 
+The filesystem, shell-surface, SSH and RTSP-substream measurements come from the **HA integration
+work** on the same live unit, and are marked **[M]** with that attribution rather than re-derived
+here.
+
 Everything marked **[S]** was read from an **archived flash dump** (`/bak` jffs2 → `auto_test.sh`,
-`start.sh`, `hwcfg.ini`, `VOICE.tgz`; `p2pcam.sqfs` → `p2pcam`), **not** from a live device.
+`start.sh`, `custom_init.sh`, `hwcfg.ini`, `VOICE.tgz`, busybox applet list; `p2pcam.sqfs` →
+`p2pcam`), **not** from a live device.
+
+✅ **Where the two agree, it is said so explicitly** — the busybox applet set (20/20 checks) and the
+`/home` partition size (384 K by `df`, `0x60000` by flash layout) were each confirmed on **two
+different units by two different methods.** That is the strongest evidence class on this page.
 
 ⚠️ **The two sources are kept separate on purpose.** The archive is a *different unit* from the one
 measured: `hwcfg.ini` there is nine bytes with no `voice_volume` at all, while the live unit has
