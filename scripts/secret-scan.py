@@ -71,9 +71,25 @@ run on its own (heuristics that would otherwise get the hook disabled).
    This is not hypothetical — a reviewer read the exit status through a shell
    pipe (getting `head`'s status, not this program's) and was corrected by the
    incoherence, not by noticing. Either signal alone would have been believed.
-   ⚠️ So do not "tidy" this by suppressing output when the exit code is enough,
-   or by dropping the exit code because the output is clear. The value is in
-   their being able to contradict each other.
+   ⚠️ BE PRECISE ABOUT WHAT KIND OF CROSS-CHECK THIS IS. Both signals are
+   computed from the same `errs` list, so they are NOT independently derived and
+   this catches NO logic error: if the scan is wrong, both are wrong together.
+   What differs is the CHANNEL — the count travels on stdout, the status on the
+   process — so it catches TRANSMISSION and OBSERVATION errors: a shell pipe
+   returning the pager's status, a CI wrapper swallowing the exit code, a hook
+   harness that logs output but ignores rc. That is a narrow guarantee, and
+   claiming more of it would be the over-claim this file exists to discourage.
+
+   ⚠️ Do not "tidy" this in either of two ways:
+     * dropping a signal — suppressing output because rc suffices, or vice versa;
+     * DERIVING one from the other — printing "clean" based on rc, or computing
+       rc from the printed text. That reads as removing duplication and silently
+       destroys the property: the two would then always agree, including when
+       both are wrong, and the operator loses the check with nothing visible
+       having changed.
+   🔑 Like `(?![0-9])` and `core.quotePath=false`, this is a correctness-bearing
+      construct that LOOKS like redundancy — which is why its reason lives here
+      at the code rather than in a commit message nobody will read.
 
 Allowlist: put one literal-or-regex per line in `.secret-scan-allow` (gitignored).
 """
