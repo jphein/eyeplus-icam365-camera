@@ -358,6 +358,14 @@ idiom**, the same shape as the `hwcfg.ini` / `image.ini` / `ptz.cfg` patch paths
 > **Use `/tmp` for clips.** It is a tmpfs with ~28.5 M free **[M]**, it self-heals on reboot, and it
 > costs no flash wear. ⚠️ tmpfs shares RAM with the running system, **so any cache there needs a
 > size cap** — an unbounded TTS cache on a 64 MB device is a slow memory leak.
+>
+> ⚠️ **And a second reason to stay out of `/home`: the vendor is already writing there.**
+> `p2pcam` checkpoints `/home/reboot.time` on a **~20-minute cadence [M]** as part of its
+> [self-reboot schedule](#-a-live-gainout-change-is-undone-on-a-schedule--the-camera-reboots-itself).
+> That is continuous flash wear on a 384 K partition holding `wpa_supplicant.conf` and
+> `devParam.dat` — **none of it ours, none of it stoppable**, but it means **anything we add to
+> `/home` competes with a writer we do not control**, on the partition whose loss costs a physical
+> visit.
 
 ### 🔴 The clip set differs per unit — two units, two disjoint answers
 
@@ -478,13 +486,37 @@ LD_LIBRARY_PATH=/tmp amixer -c 0 sset 'Gain(Out)' 8      # 42 -> 8
 > we had enumerated*, and the mixer was a path nobody had asked about. Same family as the absence
 > claims elsewhere on this page.
 
-**The control ladder, best first:**
+**The control ladder — and you need BOTH ends of it:**
 
-| | Control | Live? | Notes |
-|---|---|---|---|
-| 1 | **`amixer` `Gain(Out)`** | ✅ **yes, 74 steps, no restart** | **Use this.** Needs `LD_LIBRARY_PATH=/tmp` |
-| 2 | HA-side file gain | ✅ yes | Unverified here, and [a compressor defeated it on a different platform](#ha-side-amplitude-scaling--now-a-fallback-not-the-plan) |
-| 3 | `voice_volume` in `/bak/hwcfg.ini` | ❌ **boot-only** | The persistence layer — costs a flash write + reboot |
+| | Control | Live? | Durable? | Notes |
+|---|---|---|---|---|
+| 1 | **`amixer` `Gain(Out)`** | ✅ **yes, 74 steps, no restart** | 🔴 **NO** | **Use for changing the level now.** Needs `LD_LIBRARY_PATH=/tmp` |
+| 2 | `voice_volume` in `/bak/hwcfg.ini` | ❌ boot-only | ✅ **yes** | **Use for the level you want to LIVE at.** Costs a flash write |
+| 3 | HA-side file gain | ✅ yes | ✅ yes | Unverified here, and [a compressor defeated it on a different platform](#ha-side-amplitude-scaling--now-a-fallback-not-the-plan) |
+
+> ### 🔴 A live `Gain(Out)` change is UNDONE on a schedule — the camera reboots itself
+>
+> **This firmware reboots itself deliberately, and not rarely.** `p2pcam` contains
+> `silent_reboot_time = %u`, `silent_reboot_check_cnt = %d`,
+> `ipc silent_reboot_time hout:min= %d:%d`, `wd time[%u] > reboot_time[%u], reboot!` and
+> `/home/silent_reboot` — **a scheduled "silent reboot" with an hour:minute target**, checkpointed to
+> `/home/reboot.time` so it survives a power cut. **[S]** (corroborated on two units; an unattended
+> reboot has been observed in the wild **[M]**). `factory_tool.sh` clears **five** different
+> `no_*_reboot_time` keys, and the binary also self-reboots on `%s is down, reboot!` and
+> `4g not work. Now reboot!` — **so a scheduled reboot is one of several self-restart paths.**
+>
+> 🔑 **Consequence for volume: every reboot re-applies `voice_volume` from `/bak/hwcfg.ini`.** So an
+> ear-calibrated `amixer` level is **silently reverted on a cycle nobody is watching** — it will
+> sound right today and wrong tomorrow, with nothing in any log connecting the two.
+>
+> ✅ **So the earlier framing on this page — "a slider needs no flash write" — is true but
+> incomplete.** It needs no flash write *to take effect*. It needs one **to still be true after the
+> camera reboots itself.** ⚠️ **Set the level live to find it; write `voice_volume` to keep it.**
+>
+> 🔑 **The general shape, worth carrying:** *"boot-only"* sounds like *"rarely applies"* — **but only
+> on a device that rarely boots.** This one reboots on a schedule, which quietly turns the
+> boot-time value into the value the device actually lives at. **Check how often a device restarts
+> before deciding a boot-time setting is the weak one.**
 
 ⚠️ **Still unestablished: whether the 74 steps are *audibly* graded**, or distinguishable
 neighbour-to-neighbour. A dB scale that reads linear is not proof the DAC delivers it linearly.
@@ -760,6 +792,7 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 | — | *(the `CTP/1.0` `writefile` surface remains **[S]**/unproven — routed as separate **security** work, not an audio task)* | — |
 | 6 | The **`voice_volume` → `Gain(Out)` mapping** — a **one-point fit** (`6` ↔ `42`). *Change it, restart `p2pcam`, read the gain back: a reading of `14` confirms* | a slider driven from `hwcfg.ini` — **not** one driven from `Gain(Out)` |
 | 7 | Are the 74 `Gain(Out)` steps **audibly graded** / neighbour-distinguishable? *(a dB scale reading linear is not proof the DAC delivers it linearly)* | how many rungs to expose in a UI |
+| 10 (old) | Does `playaudio` blocking prevent **listening while talking**? | ✅ **Settled measured-FALSE** — `capture_survived_playback: true`. Capture is not lost across a playback, so the half-duplex worry does not apply **[M]** |
 | 8 | What does **`talk_volume`** drive? Unmapped; plausibly one of the other 8 simple controls | two-way-talk level |
 | 9 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
 | 10 | Are the other 39 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |

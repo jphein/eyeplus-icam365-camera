@@ -4,7 +4,13 @@ Companion to [audio-media.md](audio-media.md), which covers the speaker, the mic
 `:8001/playaudio`. **This page is the *input* half** — reading a physical button on the camera and
 turning it into a voice interaction.
 
-> ## 🟡 STATUS: design decided, implementation in progress. Specifics below are TBD **on purpose.**
+> ## ✅ STATUS: the chain WORKS end to end. **[M]**
+>
+> **Verified by effect 2026-08-10:** tap → beep → *"Yes?"* → speech → assistant → reply out of the
+> camera speaker. **Half-duplex was a false worry** — `capture_survived_playback: true`, so the
+> microphone is not lost across a playback.
+>
+> Remaining TBD items below are about **robustness**, not feasibility.
 >
 > ✅ **Decided 2026-08-10: the interaction is TAP-BASED, never a hold.** Tap to start; the assist
 > pipeline's own silence detection ends the turn. **This was a decision, not a measurement** — see
@@ -200,11 +206,28 @@ button, the watcher and the webhook.**
 | 2 | Use **`CallKey` (GPIO 17)** instead? | 🟡 **Open, and better-supported than expected** — `gio -g 17` reads fine (idle `1`) on the live unit, and **`one_key_call.wav` is compiled into that unit's own `p2pcam`**, so the call-button concept is in *this* firmware, not just the archive. ⚠️ But see the measurement limit below: **reading cannot tell whether a button is wired to it.** If one is, this removes the factory-reset risk class entirely |
 | 6 | Recording starts on press or release? | ✅ **Press edge**; the turn ends on the **pipeline's own silence detection**, not on release |
 | 3 | Watcher: poll interval, debounce, and what it costs on a 64 MB device | **[?]** |
-| 4 | Watcher: how it survives reboot — 🔴 **`/tmp` is a tmpfs and the boot-hook surface is [installed, not stock](audio-media.md)** | **[?]** |
+| 4 | 🔴 **Watcher: how it survives reboot** — `/tmp` is a tmpfs and the boot-hook surface is [installed, not stock](audio-media.md) | 🔴 **[?] and now URGENT — see below** |
 | 5 | Webhook transport, auth, and behaviour when HA is unreachable | **[?]** |
 | 7 | Interaction with `playaudio` **blocking** — the camera cannot listen and talk simultaneously through one owner of the ALSA devices | **[?]** |
 | 8 | 🔑 **How fast is the local acknowledgement**, and does it beat a user's patience? | **[?]** — this is the [safety-relevant one](#-the-residual-risk-the-design-does-not-remove-a-human-finger) |
 | 9 | Pipeline endpointing: how long a silence ends a turn, and what happens on a false trigger | **[?]** — load-bearing *because* the design is tap-based |
+
+> ### 🔴 The camera reboots ITSELF, so watcher persistence is not a nice-to-have
+>
+> This firmware runs a **scheduled "silent reboot"** — `silent_reboot_time`, an hour:minute target,
+> checkpointed to `/home/reboot.time` so it survives a power cut — plus self-reboot paths for a
+> watchdog timeout, a dead subsystem (`%s is down, reboot!`) and 4G failure. **[S]**, corroborated on
+> two units, with an unattended reboot observed in the wild **[M]**. Full detail in
+> [audio-media.md](audio-media.md#-a-live-gainout-change-is-undone-on-a-schedule--the-camera-reboots-itself).
+>
+> 🔑 **So "it survives a reboot" is not an edge case to handle eventually — the reboot is scheduled,
+> and it will happen unattended.** A watcher that lives in `/tmp`, or that depends on being started
+> by hand, **is guaranteed to stop working on a timer**, and the symptom is *the button silently
+> stops responding* with a camera that otherwise looks perfectly healthy — the same
+> [invisible partial failure](audio-media.md) as the speaker losing its boot hook.
+>
+> ⚠️ **And the same reboot re-applies `voice_volume`**, so a calibrated live volume is reverted on
+> the same cycle. **Both failures land at once, on a schedule, with no log connecting them.**
 
 ### 🔑 Why tap-only, recorded so the reasoning survives the decision
 
