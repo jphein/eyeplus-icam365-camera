@@ -4,10 +4,13 @@ Companion to [audio-media.md](audio-media.md), which covers the speaker, the mic
 `:8001/playaudio`. **This page is the *input* half** — reading a physical button on the camera and
 turning it into a voice interaction.
 
-> ## 🔴 STATUS: DESIGN IN PROGRESS. Most of this page is TBD **on purpose.**
+> ## 🟡 STATUS: design decided, implementation in progress. Specifics below are TBD **on purpose.**
 >
-> The button *detection* is measured. **The safety question underneath it is not**, and the
-> architecture above it is not built. **Nothing here should be treated as a working recipe yet.**
+> ✅ **Decided 2026-08-10: the interaction is TAP-BASED, never a hold.** Tap to start; the assist
+> pipeline's own silence detection ends the turn. **This was a decision, not a measurement** — see
+> the safety section, which explains what it avoids and what it does not.
+>
+> The button *detection* is measured. **The pipeline above it is not built yet.**
 
 **[M]** measured · **[S]** read from the vendor binary/board config · **[I]** inferred.
 
@@ -52,11 +55,24 @@ told the button is on 6."** See the safety section immediately below.
 
 ---
 
-## 🔴 THE OPEN SAFETY QUESTION — read this before designing anything that HOLDS the button
+## ✅ THE SAFETY QUESTION — RESOLVED BY DESIGN, not by measurement
 
-**The working premise for this project has been "no firmware polls the reset button, so a runtime
-press is harmless."** ⚠️ **That premise is NOT established, and the firmware contains evidence
-against it.**
+> ### Read this distinction before changing anything about how the button is used
+>
+> | | |
+> |---|---|
+> | ✅ **[M]** | **Short taps are safe.** Three presses, no reboot, no reset |
+> | 🔴 **[S]** | **`p2pcam` appears to poll `BoardReset` at runtime** — evidence below |
+> | ⚠️ **[I]** | **A HOLD may arm a factory reset.** Plausible, unproven |
+> | 🔵 **decision** | **Untested by deliberate choice.** The design uses **taps only**, so the watcher never produces a hold |
+>
+> 🔑 **The hazard is avoided, not disproven.** Nothing here shows a hold is safe; the design simply
+> never performs one. **Any change that reintroduces a hold reintroduces the full, unmeasured
+> risk** — and the evidence below is the reason that would be a serious change rather than a tweak.
+
+**The project's original premise was "no firmware polls the reset button, so a runtime press is
+harmless."** ⚠️ **That premise was never established, and the firmware contains evidence against
+it.** It is recorded here in full because the decision above rests on it.
 
 ### What is actually measured
 
@@ -91,15 +107,35 @@ matters:** the cost of testing is one deliberate experiment on a lab unit; the c
 is [a factory reset that loses the WiFi config](provisioning.md), which on these cameras means a
 physical visit — and this project has already lost a camera.
 
-### What would close it
+### 🔴 The residual risk the design does NOT remove: a human finger
 
-1. **On a unit you can afford to re-provision**, with the WiFi config backed up: hold the button for
-   increasing durations (2 s, 5 s, 10 s, 20 s) and watch for a reboot, an AP-mode fallback, or a
-   `/home` config wipe. **Never on `icam365-01`.**
-2. Or resolve it statically — disassemble `statusCtrl` around the `Reset Button Pressed` reference
-   and read the threshold.
+**The tap-only decision governs the watcher. It does not govern the person standing at the camera.**
 
-**Until one of those lands, prefer a design that never holds the line** — see below.
+The button is a physical peg on the outside of the device. **Someone will eventually hold it** —
+because holding a button is what people do when a tap appears to have done nothing. And the firmware
+polls that pin regardless of what our software chooses to do; **`statusCtrl` cannot be opted out
+of.**
+
+> 🔑 **So immediate feedback on tap is a SAFETY feature here, not a UX nicety.** The thing that makes
+> a person hold a button is the absence of a response to pressing it. **A tap that produces an
+> instant, unmistakable acknowledgement — a short prompt through the speaker is already available
+> via [`playaudio`](audio-media.md) — is the main defence against the untested gesture.**
+>
+> ⚠️ **Design the acknowledgement to be fast, not pretty.** If it waits on the assist pipeline, STT
+> or an LLM round-trip, the user gets silence for exactly as long as it takes them to decide the
+> button is broken and hold it. **Acknowledge locally, on the press edge, before any network work
+> begins.**
+
+### What would close the question properly, if anyone ever wants it closed
+
+1. **On a unit that can afford to be re-provisioned**, WiFi config backed up: hold for increasing
+   durations (2 s, 5 s, 10 s, 20 s) watching for a reboot, AP-mode fallback, or a `/home` config
+   wipe. 🔴 **Never on `icam365-01`.**
+2. Or statically — disassemble `statusCtrl` around the `Reset Button Pressed` reference and read the
+   threshold.
+
+**Neither is needed for the current design.** They are recorded so that whoever *does* want a hold
+knows exactly what it costs to earn it.
 
 ---
 
@@ -111,14 +147,23 @@ physical visit — and this project has already lost a camera.
 ### Candidate architecture
 
 ```
- button (GPIO)  →  on-camera watcher (poll)  →  HA webhook
-                                              →  assist pipeline
-                                              →  mic (RTSP /0/av1 audio track)  →  STT
-                                              →  LLM
-                                              →  TTS  →  WAV (G.711 A-law 8 kHz mono)
-                                              →  staged to /tmp over SSH
-                                              →  :8001/playaudio  →  speaker
+ TAP on GPIO 6              ← press EDGE only. never a hold.
+   → on-camera watcher (poll for the edge)
+   → local acknowledgement   ← fires BEFORE any network work (see safety, above)
+   → HA webhook
+   → assist pipeline
+        → mic (RTSP /0/av1 audio track) → STT
+        → ⏹ turn ends on the pipeline's OWN silence detection — not on button release
+        → LLM
+        → TTS → WAV (G.711 A-law, 8 kHz, mono)
+        → staged to /tmp over SSH
+        → :8001/playaudio → speaker
 ```
+
+🔑 **The tap decision is what moves turn-termination into the pipeline.** With a hold, the button
+tells you when speech ends; with a tap, **VAD/silence has to**, which makes the pipeline's endpointing
+behaviour load-bearing rather than incidental. That is a real trade the design accepted in exchange
+for never performing the untested gesture — worth stating so it is not rediscovered as a surprise.
 
 Everything from *mic* rightwards is **already measured** and documented in
 [audio-media.md](audio-media.md) — the microphone track, the required WAV format, the SSH staging
@@ -129,24 +174,28 @@ button, the watcher and the webhook.**
 
 | # | Question | Status |
 |---|---|---|
-| 1 | 🔴 **Does a multi-second HOLD on GPIO 6 arm a factory reset?** | **[?]** — blocks the whole design |
-| 2 | Is **`CallKey` (GPIO 17)** readable, and is anything physically wired to it? | **[?]** — `gio -g 17` is free to try and would be a purpose-built input |
+| 1 | Does a multi-second HOLD on GPIO 6 arm a factory reset? | 🔵 **Not being answered — sidestepped by the tap-only design.** Remains **[I]** plausible and **untested**; see the safety section before reintroducing a hold |
+| 2 | Use **`CallKey` (GPIO 17)** instead? | 🔵 **Not pursued** — the pin exists in the board config but **needs a physically soldered button**, so it is hardware work, not a config change. Kept as the alternative if the reset pin ever becomes unusable |
+| 6 | Recording starts on press or release? | ✅ **Press edge**; the turn ends on the **pipeline's own silence detection**, not on release |
 | 3 | Watcher: poll interval, debounce, and what it costs on a 64 MB device | **[?]** |
 | 4 | Watcher: how it survives reboot — 🔴 **`/tmp` is a tmpfs and the boot-hook surface is [installed, not stock](audio-media.md)** | **[?]** |
 | 5 | Webhook transport, auth, and behaviour when HA is unreachable | **[?]** |
-| 6 | Whether recording starts on press or on release, and how the end of speech is detected | **[?]** |
 | 7 | Interaction with `playaudio` **blocking** — the camera cannot listen and talk simultaneously through one owner of the ALSA devices | **[?]** |
+| 8 | 🔑 **How fast is the local acknowledgement**, and does it beat a user's patience? | **[?]** — this is the [safety-relevant one](#-the-residual-risk-the-design-does-not-remove-a-human-finger) |
+| 9 | Pipeline endpointing: how long a silence ends a turn, and what happens on a false trigger | **[?]** — load-bearing *because* the design is tap-based |
 
-### 🔑 A design constraint that is already known
+### 🔑 Why tap-only, recorded so the reasoning survives the decision
 
-**Prefer a tap protocol over a hold**, whichever pin is used — e.g. *tap to start, tap to stop*, or
-*tap to record N seconds*. **[I]**
+It preserves push-to-talk semantics while the watcher **never holds the line low for the duration a
+reset detector might be counting.** It cost nothing to choose at design time and would have been
+expensive to retrofit after a camera was reset in the field.
 
-It preserves push-to-talk semantics, and it means the watcher **never holds the line low for the
-duration a reset detector might be counting.** It costs nothing to design this way from the start
-and it is expensive to retrofit after a camera has been reset in the field. ⚠️ Note the watcher
-cannot protect against this by itself: **if the firmware is also polling that pin, a long hold is a
-long hold regardless of who else is reading it.**
+🔑 **The general form, which is the part worth reusing:** when a hazard is *plausible but unmeasured*
+and there is a design that avoids it at no cost, **taking the free avoidance beats running the
+experiment.** The experiment here would have spent a lab unit's provisioning state to learn
+something the design does not need to know. ⚠️ **The corollary is the trap:** an avoided hazard is
+easy to mistake later for a *disproven* one — which is why the safety section above states plainly
+that the hold remains untested, and why this page says **decision**, not *finding*.
 
 ---
 

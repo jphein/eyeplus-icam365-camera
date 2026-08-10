@@ -1252,7 +1252,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 | [docs/onvif.md](docs/onvif.md) | ONVIF support matrix, and everything it misreports |
 | [docs/vendor-api.md](docs/vendor-api.md) | `:8001`, the port map, and why nmap lies here |
 | [docs/audio-media.md](docs/audio-media.md) | 🔑 **The speaker, the mic, and `:8001/playaudio`** — the only path to audio out, and why ALSA and the RTSP backchannel are both dead ends |
-| [docs/button-and-push-to-talk.md](docs/button-and-push-to-talk.md) | The reset button as an input (`gio -g 6`) and the push-to-talk design — 🔴 **design in progress**, and it carries an open safety question about *holding* that button |
+| [docs/button-and-push-to-talk.md](docs/button-and-push-to-talk.md) | The reset button as an input (`gio -g 6`) and the tap-based push-to-talk design — ⚠️ **a hold may arm a factory reset; it is avoided by design, not disproven** |
 | [docs/ptz.md](docs/ptz.md) | PTZ — and why testing it permanently changes the aim |
 | [docs/provisioning.md](docs/provisioning.md) | Local pairing with no cloud account, and the persistence blocker |
 | [docs/ai-and-events.md](docs/ai-and-events.md) | Why there are no motion sensors, and the vendor feature map |
