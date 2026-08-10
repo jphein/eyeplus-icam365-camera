@@ -103,6 +103,10 @@ Corroborating, from the archive: **[S]**
 
 * `p2pcam` is linked against `libasound` and drives it directly — `snd_pcm_hw_params_set_format`,
   `set_rate_near`, `set_channels`, `snd_pcm_drain`, `snd_pcm_drop`, `snd_pcm_close`.
+* 🔑 **And `libasound` is not where a normal program would find it.** It is unpacked at boot to
+  **`/tmp/libasound.so.2`** (from `/bak/sensors/libasound.so.2.lzma`) and is **off the loader
+  path** — so even an ALSA binary you brought yourself needs `LD_LIBRARY_PATH=/tmp` before it can
+  load. **[M]** (This is also what made `amixer` look empty — see the volume section.)
 * **busybox on these units has no `aplay`, no `arecord`, no `speaker-test`** — full applet list
   from the flash dump contains none of them.
 
@@ -205,42 +209,83 @@ one unit ships. **List `/tmp/VOICE/` on the actual camera before hardcoding a pa
 
 ---
 
-## ⚠️ Volume — three candidate controls, none of them settled
+## ✅ Volume — SETTLED: it is the ALSA simple mixer, `Gain(Out)`, 0–73
 
-| Control | Where | Status |
-|---|---|---|
-| `voice_volume` | `/bak/hwcfg.ini` key, read by `p2pcam` | **[M]** key + consumer confirmed. Observed `= 6` on icam365-02 |
-| `talk_volume` | `/bak/hwcfg.ini` key, read by `p2pcam` | **[M]** key + consumer confirmed. Observed `= 8` on icam365-02 |
-| `TCI_CMD_SET_VOLUME` / `TCI_CMD_GET_VOLUME` | vendor IPC command pair in `p2pcam` | **[S]** — a **runtime** volume path, never exercised |
+**Speaker volume is an ordinary ALSA simple-mixer control.** **[M]**
 
-🔴 **TBD, pending Lucid's RE — do not design around any of these yet:**
+| | |
+|---|---|
+| **The control** | `Gain(Out)`, **range 0–73, 1 dB per step**, observed at **42** |
+| **How to see it** | `LD_LIBRARY_PATH=/tmp amixer scontents` — **9 simple controls** appear |
+| **Who drives it** | `p2pcam`, via `snd_mixer_selem_set_playback_volume_all`, using the same `/tmp` lib (confirmed in `/proc/<pid>/maps`) |
+| **When** | **Applied once at `p2pcam` start. It is NOT re-read live** |
+| **HTTP verb?** | ❌ **None.** There is no volume endpoint on `:8001` |
 
-1. **The range is unknown.** `6` and `8` are observed values, not a scale. `0..N` is a *guess*;
-   nothing has established `N`, linearity, or whether `0` is mute or a rung.
-2. **The key may be absent entirely.** The archived unit's `/bak/hwcfg.ini` is **nine bytes** —
-   `[config]` and nothing else. **No `voice_volume` at all**, so the firmware has a built-in
-   default and *absence is not zero*. Anything that reads the file to display a volume must handle
-   the missing key. **[M]**
-3. **Live-reload vs reboot is unresolved.** `/bak` is mounted **`ro`** and needs
-   `mount -o rw,remount /bak` (the `mountBakRW` idiom) to edit. Worse: **`p2pcam` is boot-time-only
-   — its exit `umount`s `/p2pcam` and runs the firmware-flash check**, so it cannot be restarted in
-   place and a config change plausibly means a **reboot**. **[S]** But `reloadcfg` is in the `:8001`
-   dispatch table and `TCI_CMD_SET_VOLUME` exists, so **a runtime path may exist that makes the
-   file edit unnecessary.** Settle which before anyone remounts flash.
+`voice_volume` / `talk_volume` in `/bak/hwcfg.ini` are the *persisted inputs* to that control, not
+a separate mechanism. **`TCI_CMD_SET_VOLUME` is the cloud/vendor channel, not the mechanism** —
+it is a way of asking, not the thing that moves the gain. **[M]**
 
-> ### ⚠️ An unresolved tension, recorded rather than smoothed over
+### 🔑 Why bare `amixer` said there were none — a tool failure, not a device fact
+
+**`libasound` is not on the loader path.** It lives at **`/tmp/libasound.so.2`**, unpacked at boot
+from `/bak/sensors/libasound.so.2.lzma`. So a bare `amixer` cannot load its own library and
+reports nothing — **and "no simple controls" is exactly what a working `amixer` on a device with
+no mixer would also print.** One `LD_LIBRARY_PATH=/tmp` turns that nothing into nine controls.
+**[M]**
+
+> ⚠️ **This is a `method.md`-class near-miss, and it is why the tension was logged instead of
+> resolved.**
 >
-> `p2pcam` calls **`snd_mixer_selem_set_playback_volume_all`** — an ALSA *simple mixer* call
-> **[S]**. But `amixer` on the live unit reports **no simple controls** **[M]**. Both cannot be
-> operative. **[I]** Either those calls fail silently and the real volume path is
-> `TCI_CMD_SET_VOLUME` → a codec ioctl, or the mixer only materialises under a state not observed.
-> **This matters because it decides which of the three controls above is the real one.** Do not
-> resolve it by picking the tidier story.
+> **A missing library and an absent capability produce the same-looking nothing.** The earlier
+> draft of this page had `[S]` evidence that `p2pcam` calls the simple mixer and `[M]` evidence
+> that `amixer` showed no simple controls — and the tempting move was to pick the tidier story and
+> conclude the ALSA path was dead code, with `TCI_CMD_SET_VOLUME` as the "real" control. **That
+> conclusion would have been wrong, and it would have read as measured.**
+>
+> 🔑 **Recording it as an unresolved contradiction cost one command to kill.** Publishing it as a
+> resolution would have cost however long it took someone to trip over it. **When two sources
+> disagree, the disagreement is the finding — the failure mode is resolving it by preference.**
+> Related: a tool that reports emptiness is claiming an absence, and [absence claims on this
+> platform have a bad record](vendor-api.md#-retracted-2026-08-09-the-whole-api-is-two-endpoints).
+> **Verify the instrument before you believe the emptiness.**
 
-**HA-side amplitude scaling is the alternative** — render the clip quieter and leave the device
-alone. It costs nothing to try and needs no flash write.
+### What this means for changing the volume
 
-⚠️ **One thing to rule out before trusting it, borrowed as a *question*, not as a finding.** On the
+* 🔴 **A persistent change needs a reboot.** `voice_volume` lives in `/bak`, which is mounted `ro`
+  and needs the `mountBakRW` remount to edit; the value is only consumed **at `p2pcam` start**, and
+  `p2pcam` is boot-time-only — its exit `umount`s `/p2pcam` and runs the **firmware-flash check**.
+  So "restart the service" is not available here. **[S]/[M]**
+* ✅ **[I] A live change should not need flash at all.** `Gain(Out)` is a hardware mixer control;
+  setting it directly (`LD_LIBRARY_PATH=/tmp amixer sset 'Gain(Out)' <n>`) ought to take effect
+  immediately and survive until the next boot, since `p2pcam` does not re-read it. **Untested** —
+  but if it holds, an HA volume slider needs **no flash write and no reboot**, only a shell. **That
+  is the experiment worth running before anyone remounts `/bak`.**
+* ⚠️ **The key may be absent entirely.** The archived unit's `/bak/hwcfg.ini` is **nine bytes** —
+  `[config]` and nothing else, **no `voice_volume` at all** — so the firmware has a built-in
+  default and *absence is not zero*. Anything reading that file to display a volume must handle the
+  missing key. **[M]**
+
+### ⚠️ Still open: the `voice_volume` → `Gain(Out)` mapping
+
+The mapping rests on **a single point**: `voice_volume = 6` alongside `Gain(Out) = 42`. **[M]**
+**[I]** the simplest fit is `×7` (and `10 × 7 = 70` sits just under the 73 ceiling, which is
+suggestive but not evidence).
+
+**One point is a coincidence, not a curve.** The confirming test is a second point: change
+`voice_volume`, restart `p2pcam`, and read `Gain(Out)` back — **a reading of `14` confirms** the
+linear fit ( **[I]** consistent with `voice_volume = 2` ). Until that runs, **do not publish a
+conversion formula**, and do not assume `0` is mute rather than the bottom rung.
+
+⚠️ **`talk_volume = 8` is not mapped at all.** It plausibly drives one of the other eight simple
+controls — which one is unknown. Do not assume it is the same ladder.
+
+### HA-side amplitude scaling — now a fallback, not the plan
+
+Rendering the clip quieter still works and touches nothing on the device, but **it is no longer the
+obvious route**: there is a real hardware gain control, and it is the one the firmware itself uses.
+Prefer `Gain(Out)`. Keep file-side scaling for *relative* trims within a clip.
+
+⚠️ **And one thing to rule out before trusting it, borrowed as a *question*, not as a finding.** On the
 [Anyka camera](../anyka3918-gc1084-camera/) — **a different platform, whose behaviour does not
 transfer here** — that exact approach failed silently: an always-on look-ahead compressor
 normalised a 10.3 dB file-side cut straight back up, inaudibly. **Nothing establishes that this
@@ -281,8 +326,11 @@ tts.speak  →  media-source:// id  →  resolve to URL  →  fetch
 a camera one: `tts.speak` and assist pipelines can only target a `media_player`. A `shell_command`
 plus a script can already make the camera talk; it just cannot be selected as a TTS target.
 
-Entity shape: `MediaPlayerEntityFeature.PLAY_MEDIA | MEDIA_ANNOUNCE` (+ `VOLUME_SET` **only once
-the volume question above is settled** — a slider that does nothing is worse than no slider).
+Entity shape: `MediaPlayerEntityFeature.PLAY_MEDIA | MEDIA_ANNOUNCE | VOLUME_SET`. **The volume
+control is real and identified** — ALSA `Gain(Out)`, 0–73, 1 dB/step. ⚠️ Two caveats before the
+slider ships: **setting it live is untested** (`[I]` it should work and need no flash write), and
+the `voice_volume` → `Gain(Out)` mapping is a **one-point fit**. Map the slider onto `Gain(Out)`
+directly rather than onto `voice_volume`, and it does not depend on that fit at all.
 
 **Design points, each traceable to something measured on *this* platform:**
 
@@ -375,23 +423,40 @@ unauthenticated caller. Not probed — **and not to be probed on a production un
 
 ---
 
-## Open questions — all TBD, several pending Lucid's RE
+## Open questions
+
+### ✅ Resolved 2026-08-09 — the volume trio
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | `voice_volume` **range and semantics** | **Speaker gain is ALSA `Gain(Out)`, 0–73, 1 dB/step.** `voice_volume` is a persisted *input* to it, not the scale itself **[M]** |
+| 2 | **Live-reload vs reboot** | **Not read live.** `hwcfg.ini` is consumed at `p2pcam` start, and `p2pcam` cannot be restarted in place — so a *persistent* change means a **reboot** **[M]**. ✅ But the mixer itself is very likely settable live with no flash write — see 7 |
+| 3 | Which volume control is **operative** | **The ALSA simple mixer.** `TCI_CMD_SET_VOLUME` is the cloud channel, not the mechanism. The "no simple controls" reading was a **missing-library artifact**, not a device fact **[M]** |
+
+### 🟡 Still open
 
 | # | Question | Blocks |
 |---|---|---|
-| 1 | `voice_volume` / `talk_volume` **range and semantics** | any volume slider |
-| 2 | **Live-reload vs reboot** — does `reloadcfg` or `TCI_CMD_SET_VOLUME` avoid the flash write? | whether volume is safe to change at all |
-| 3 | Which volume control is **operative** (ALSA selem vs TCI ioctl) — see the recorded tension | 1 and 2 |
-| 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? | HA transcode step |
+| 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? *(needs a playback test)* | HA transcode step |
 | 5 | **How to upload a file to `/tmp/VOICE/`** on 57.x — **[I]** likely the `CTP/1.0` `writefile` / `uploadfile` surface above; **which channel carries it is unknown** | the whole integration |
-| 6 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
-| 7 | Are the other ~35 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |
+| 6 | The **`voice_volume` → `Gain(Out)` mapping** — a **one-point fit** (`6` ↔ `42`). *Change it, restart `p2pcam`, read the gain back: a reading of `14` confirms* | a slider driven from `hwcfg.ini` — **not** one driven from `Gain(Out)` |
+| 7 | Is **`Gain(Out)` settable live**, and does it stick until reboot? *(one `amixer sset` answers it)* | whether a volume slider needs flash at all |
+| 8 | What does **`talk_volume`** drive? Unmapped; plausibly one of the other 8 simple controls | two-way-talk level |
+| 9 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
+| 10 | Are the other 39 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |
 
 ---
 
 ## Provenance
 
-Live-camera measurements were taken this session on a single 57.x unit by its sole toucher.
+Live-camera measurements — the `playaudio` confirmation, the exclusive ALSA device hold, and the
+whole `Gain(Out)` / `LD_LIBRARY_PATH` volume resolution — were taken this session on a single 57.x
+unit **by its sole toucher**, one agent at a time throughout.
+
 Everything marked **[S]** was read from an **archived flash dump** (`/bak` jffs2 → `auto_test.sh`,
-`start.sh`, `hwcfg.ini`, `VOICE.tgz`; `p2pcam.sqfs` → `p2pcam`), **not** from a live device — no
-camera was touched to produce this page.
+`start.sh`, `hwcfg.ini`, `VOICE.tgz`; `p2pcam.sqfs` → `p2pcam`), **not** from a live device.
+
+⚠️ **The two sources are kept separate on purpose.** The archive is a *different unit* from the one
+measured: `hwcfg.ini` there is nine bytes with no `voice_volume` at all, while the live unit has
+`voice_volume = 6`. **Do not read a value from one and a behaviour from the other** — that is how
+the `unique_id` and "cam #N" attribution errors got into this repo.
