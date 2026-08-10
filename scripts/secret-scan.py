@@ -177,6 +177,18 @@ HA_URL_RE = re.compile(r"\bhttps?://[A-Za-z0-9][A-Za-z0-9.\-]*:8123\b", re.I)
 #    thought about, not its neighbour. Caught by a human reading, never by a scan.
 #    Examples in this file are placeholders or assembled; never a live value.
 OCTET_ID_RE = re.compile(r"\b([a-z][a-z0-9]{1,})[_-](\d{1,3})(?![0-9])", re.I)
+
+# Bare dotted octets used as device nicknames — ".223 is unreachable". This form
+# survives an address scrub completely: the prefix goes, the host number stays,
+# and it is how a corpus ends up with dozens of them while LOOKING scrubbed.
+#
+# 🔴 INVENTORY-ONLY, and that is not a fallback — it is the only workable design
+#    HERE. In this repo `.264`, `.265` and `.711` are H.264, H.265 and G.711:
+#    codec names structurally identical to host octets. A shape-based rule would
+#    fire on every codec reference and be switched off within a day. Only the
+#    inventory separates a camera from a codec, so with no inventory this rule is
+#    silent BY DESIGN — and the coverage line on every run says when that is.
+BARE_OCTET_RE = re.compile(r"(?<![0-9a-zA-Z.])\.(\d{1,3})\b")
 OCTET_ID_SKIP = re.compile(
     # ⚠️ Prose words, not device names. A hyphenated word followed by a port,
     #    status code or figure number is not a host octet, and these fire
@@ -295,6 +307,10 @@ def scan_text(text: str, where: str, allow: list[str],
     # inventory, fall back to a weaker shape rule and SAY SO, rather than
     # silently degrading to guesswork.
     real_octets = {ip.rsplit(".", 1)[-1] for ip in literals if "." in ip}
+    for m in BARE_OCTET_RE.finditer(text):
+        if m.group(1) in real_octets and len(m.group(1)) >= 2:
+            add(WARN, "bare octet — a device nickname survives an address scrub",
+                m.group(0))
     for m in OCTET_ID_RE.finditer(text):
         name, digits = m.group(1), m.group(2)
         if OCTET_ID_SKIP.match(name) or len(digits) < 2:
