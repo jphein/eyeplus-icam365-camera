@@ -1498,6 +1498,38 @@ one, made once on the full inventory, not an edit made where you happened to be 
 > asking about?"*, and a reader who takes *"count first"* as *"the count decides"* will
 > confidently do one of these two things while the other stays undone.
 
+### ⚠️ Ask the same question of the INSTRUMENT: gate on the diff, inventory on the file
+
+**A scan of a file and a scan of a diff answer different questions**, and both are correct for their
+own purpose:
+
+| scanning | answers | used for |
+|---|---|---|
+| the **diff** | *"does this change introduce anything?"* | **gating** a commit |
+| the **file** | *"does this artifact contain anything?"* | **inventory** of what already exists |
+
+🔴 **Reading one as the other mis-attributes pre-existing findings to your own new text** — and it
+fails in the **quiet** direction: *"a warning I caused"* needs no action, while *"a warning about
+already-published content"* belongs on someone's list. **This was gotten wrong twice in one session,
+both times landing on the reading that required nothing.**
+
+✅ **State which one you ran.** *"The file warns"* and *"my change warns"* are different sentences,
+and only one of them is about you.
+
+### ⚠️ And a condition cannot be swept for — unlike a value
+
+*"Write the condition at the point of action"* sits beside *"find every consumer of a discredited
+input"*, and a reader will assume both have the same backstop. **They do not:**
+
+| | canonical form? | mechanical sweep? |
+|---|---|---|
+| a **value** (`0.059`, an address) | ✅ yes | ✅ grep — imperfect, but real |
+| a **condition** (*"…on a modern client"*) | ❌ it is prose | 🔴 **none** |
+
+🔑 **So this rule has no review-time check at all — it is a write-time discipline or it is nothing.**
+That is the reason to state it as a habit rather than a step: **there is no later pass that catches
+a condition you left where you justified it instead of where it is used.**
+
 ⚠️ **Note this is the same instrument in both roles.** The whole-corpus check found the string *and*
 established that it was conventional. **Two differently-scoped views produced two wrong conclusions;
 one unscoped view corrected both.**
