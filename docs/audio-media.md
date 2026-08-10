@@ -99,6 +99,12 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > with the floor set above the **measured** failure time — 2.0 s here, from 1.17/1.30 s rounded up.
 > **[M]**
 >
+> ⚠️ **The failure time was observed twice, so it is a RANGE, not a number** — 1.17 s *and* 1.30 s,
+> which is why the crossover above is a band (2.34 s from the first, 2.60 s from the second).
+> 🔑 **Design against the upper end.** Anchoring on the lower observation is the same error as the
+> one this block corrects, one order smaller: **a bound derived from the optimistic end of a range
+> you have not noticed is a range.** Two observations of a "constant" are a sample.
+>
 > ⚠️ **Honest limit, recorded rather than smoothed:** for clips under ~1 s the signal **cannot
 > discriminate at all** under the proportional overhead model — a real play would land near the
 > floor and read as failed. **The fix for a short clip is a longer clip, not a lower floor.**
@@ -142,6 +148,22 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > about who does the checking, it is about **whether the checks can fail in different directions.**
 > When re-checking a threshold, deliberately test the *small* input as well as the large one: the
 > boundary you are not imagining is the one that is wrong.
+>
+> ### 🔴 Why it got past the reviewer: **the wrong inference arrived wearing the reviewer's own argument**
+>
+> The broken claim was built from the reviewer's *own* observation — *"the failure path does not
+> scale"* — handed back with the conclusion inverted. **It read as agreement, so it was published
+> without being checked**, by the same person who had checked that source's arithmetic on a
+> different claim an hour earlier.
+>
+> 🔑 **Agreement is the cheapest possible disguise for an error, because it recruits the reviewer's
+> own confidence against them.** And note which class slipped: the *numeric* claims got checked; the
+> *reasoning* claim did not. **That is backwards.** A wrong number usually looks wrong. A wrong
+> inference looks like insight — and a wrong inference that echoes your own point looks like being
+> agreed with.
+>
+> **Operationally:** when a conclusion is drawn *from something you said*, that is a reason to check
+> it harder, not a reason to trust it.
 >
 > **One 6–10 s clip closes this** — it settles fixed-vs-proportional *and* supplies the second point
 > the [`Gain(Out)` grading question](#-still-open) needs. Cheapest open measurement on this page.
