@@ -122,16 +122,32 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > produced.** Same vantage without span gives a slope you cannot trust; span without the failure
 > case leaves the margin mixed; either without one vantage gives nothing at all.
 >
-> **Requirement 3, shown from both directions** — using the **pooled** `sd = 0.282`, not the
-> discredited 0.059 (see the variance section below):
+> **Requirement 3, shown from both directions.** ⚠️ **The denominator is provisional** — if the
+> [collision hypothesis](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap)
+> holds, the pooled `sd = 0.282` is a **mixture of two populations** and the clean figure is nearer
+> `0.059`. **So both are given, and the lesson is stated on what does not depend on the choice:**
 >
-> | span | slope, 2σ | |
+> | span | 2σ with pooled `sd = 0.282` | 2σ with clean `sd = 0.059` |
 > |---|---|---|
-> | 0.286 s, 2 single points | **± 2.79 → [−1.42, 4.15]** | 🔴 **includes negative slopes** — the data cannot even establish that longer clips take longer |
-> | 1.24 s, ×8 + ×2 clusters | **± 0.36 → [1.21, 1.93]** | usable |
+> | 0.286 s, 2 single points | ± 2.79 → **[−1.42, 4.15]** | ± 0.58 → [0.78, 1.95] |
+> | 1.24 s, ×8 + ×2 clusters | ± 0.36 → [1.21, 1.93] | ± 0.075 → [1.49, 1.65] |
+> | **ratio, bad ÷ good** | **≈ 7.74** | **≈ 7.74** |
 >
-> 🔑 **An order of magnitude between them**, and the bad one is not merely imprecise — **it is
-> consistent with the opposite of the truth.**
+> 🔑 **The ratio is identical under both — `sd` cancels analytically, and span alone sets it.**
+> *That* is the invariant worth teaching: **the penalty for a narrow span does not depend on how
+> noisy your instrument is.**
+>
+> ⚠️ **That third decimal is deliberate.** Printed as `± 0.08`, the second ratio computes to **7.25**
+> — so a reader checking the arithmetic would find the two columns **disagreeing by 6 %** in a row
+> asserting they are identical. 🔑 **A document that invites checking must print numbers that
+> survive being checked**: rounding chosen for tidiness can conceal the very invariant a table
+> exists to show, and the reader it misleads is the careful one.
+>
+> ⚠️ **Whereas "the interval includes negative slopes" is TRUE only under the pooled sd.** An earlier
+> draft printed that as the headline indictment — it is the sharper phrasing, and it is
+> **denominator-dependent**, which makes it exactly the wrong thing to lead with while the
+> denominator is unsettled. 🔑 **When an input is provisional, lead with the quantity that survives
+> every value it might take.**
 >
 > ⚠️ **Replication is not span.** The ×8 set pins the *noise* and says **nothing about linearity** —
 > it has only **two distinct clip lengths**. Requirement 3 survives its own demonstration.
@@ -165,8 +181,12 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > | 10 pairs, 2 distinct lengths, span 1.24 s | `≈ 1.19 + 1.57 × d` | **1.19 s** |
 > | pooled, **4 distinct lengths**, span 1.93 s | `≈ 1.16 + 1.605 × d` | **1.16 s** |
 >
-> Pooled residuals: −0.005, −0.007, +0.065, −0.052 — **all well inside the pooled `sd = 0.282`.**
+> Pooled residuals: −0.005, −0.007, **+0.065**, −0.052 — **largest |residual| 0.065 s.**
 > **[M]** measurements, **[I]** the fit.
+> ⚠️ **Stated absolutely on purpose:** measured against the provisional `sd`, that residual is
+> comfortably inside `0.282` and **marginally outside `0.059`** — so *"within one sd"* would be a
+> claim that flips with the unsettled denominator, which is [how the previous
+> version of this sentence became false](#requirement-3-shown-from-both-directions).
 >
 > ✅ **The two vantages turn out to be commensurable — tested without circularity.** Fitting the
 > HA-side points **only** (`1.178 + 1.596 × d`) and then predicting the *excluded* on-camera point
@@ -250,7 +270,10 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > | magnitude **~+0.94 s** | ✅ the right order for a leftover hold |
 >
 > 🔑 **And the firmware supports it independently of the statistics:** `p2pcam` contains
-> **`g_playaudio_mSem`** **[S]** — a semaphore around the play path. **A semaphore serialises;
+> **`g_playaudio_mSem`** — a semaphore around the play path, found in the **archived** binary and
+> **independently confirmed in the live unit's own `p2pcam`** (md5-verified against the running
+> image), beside `playAudio %d %d %d %d`. **[S], two units, two extraction paths.**
+> **A semaphore serialises;
 > it does not reject.** So the *expected* behaviour of a concurrent call is precisely *"block, then
 > run late"* — which is what the tail looks like.
 >
@@ -263,6 +286,29 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > not samples of *"how long a play takes"* at all, and the pooled `sd = 0.282` is a **mixture of two
 > populations**. The fits would need the contaminated points excluded — **which is `RE-SCOPE, DON'T
 > BIN` again**: the excursions would stop being noise and become *evidence about concurrency*.
+>
+> 🔑 **And note the regress this sits in.** `sd = 0.059` was retired for being computed from a sample
+> that missed the tail. Its replacement, `0.282`, may be wrong for the opposite reason — computed
+> from a sample that **includes a point belonging to a different population.** Same error class,
+> third order: ⚠️ **a variance estimate is only as good as the assumption that its samples come from
+> ONE population** — which is [gate 1](method.md) reappearing on the *population* axis rather than
+> the measurement-path axis.
+>
+> ✅ **The reassuring part: no decision waits on this.** Both models give the same instruction —
+>
+> | model | why you still must not predict |
+> |---|---|
+> | heavy-tailed single population | no computed margin is safe |
+> | tight population + collisions | collisions must be prevented **structurally**, not margined around |
+>
+> **So "key on observed completion" is settled regardless**, and nobody should read the open variance
+> question as blocking it.
+>
+> ✅ **One test answers three things.** The two models predict *different* correlations — a heavy
+> tail scatters excursions at random; collisions make them follow closely-spaced plays. So checking
+> that correlation **discriminates the mechanism, repairs the variance estimate, and (if collisions
+> are confirmed) makes the fits *tighter* rather than looser**, because the contaminated points come
+> out. **It needs no camera time** — the timestamps already exist.
 
 > ### ⚠️ A measurement error is not neutral about which mistake it encourages
 >
