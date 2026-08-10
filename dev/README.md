@@ -175,7 +175,7 @@ running them, which is the only reliable test:
 
 | missing | consequence |
 |---|---|
-| `setsid` | the obvious detach idiom fails, **killing the agent you just replaced**. Use `nohup`, which IS present. |
+| `setsid` | the obvious detach idiom fails, **killing the agent you just replaced**. ❌ **And the old advice here — "use `nohup`, which IS present" — is RETRACTED: see below.** |
 | `cut` | `md5sum … \| cut -f1` silently yields an empty string, and an empty-vs-empty comparison **passes**. Compare the raw line, or `awk` it on the *sending* side. |
 
 ### The card route
@@ -235,19 +235,41 @@ ps | grep '[i]cam365_mqtt'
 
 # 2. Restart it. Credentials are passed as ARGV, fetched in-session, and never written
 #    to this repo or to the camera.
-nohup /tmp/icam365_mqtt_agent <broker> <port> <user> <pass> \
-      </dev/null >>/tmp/icam365-agent.log 2>&1 &
+( /tmp/icam365_mqtt_agent <broker> <port> <user> <pass> \
+  </dev/null >>/tmp/icam365-agent.log 2>&1 & )
 
 # 3. Verify by EFFECT, not by the absence of an error: the agent publishes `online`
 #    retained to its status topic, so HA's entities come back available within seconds.
 #    A silent process that never connected looks identical to a working one from here.
 ```
 
+🔴 **RETRACTED 2026-08-10: `nohup` is NOT available on the 57.x unit.** This procedure
+originally said to use it, on the strength of the table below — and the first time anyone
+ran it, the agent did not start: `nohup: applet not found`. `busybox --list` confirms
+**neither `nohup` nor `setsid`** is compiled in; only `start-stop-daemon`. The subshell form
+above is **measured working** (agent started, MAC read, broker connected).
+
+🔑 **So writing the fallback down was necessary and not sufficient — a procedure that has
+never been RUN is not a fallback either.** It was written an hour before it was needed,
+carefully, citing this page's own traps, and it was still wrong.
+
+🔴 **And this page already said so, 75 lines earlier.** The `which` LIES section lists
+`nohup` by name among the applets "discovered missing separately, over hours" — while the
+troubleshooting table below said `nohup` "IS present". **The document held the fact and its
+contradiction at once, and the line that got acted on was the wrong one**, because it sat
+where someone reaches when they are about to do something rather than where the claim was
+justified.
+
+⚠️ So the rule is not only "check `busybox --list`" — it is **check it at the point of
+action**, because a correct statement 75 lines away does not protect the person following
+the recipe. That same missing-applet list also names `pidof`, which is why the boot hook
+(`scripts/bak/custom_pre_init.sh`) refuses it in favour of `ps | grep`.
+
 ⚠️ **Three traps, each already documented elsewhere on this page and each fatal here:**
 
 | trap | consequence |
 |---|---|
-| **`setsid` instead of `nohup`** | the obvious detach idiom **kills the agent you just started**. `setsid` is absent; `nohup` is present. |
+| **`nohup` AND `setsid` are both absent** | ❌ this page used to say `nohup` "IS present". `busybox --list` on the 57.x unit shows **neither**. `nohup` fails at runtime with `applet not found` — the dangling-symlink pattern this page documents two sections up. Detach with the subshell form above, or `start-stop-daemon`, which IS compiled in. |
 | **`/tmp` is tmpfs** | after a reboot the binary is GONE, not merely stopped. Step 2 fails with "not found" and reads like a path error. Re-push the binary first. |
 | **the clips are gone too** | `/tmp/ha-tts/ack.wav` and `nope.wav` vanish with the same reboot. The tap still works and the local beep silently does not, which reads to the person standing there as a **dead button**. |
 
