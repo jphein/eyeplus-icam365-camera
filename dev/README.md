@@ -1,8 +1,10 @@
 # Building and running your own code on these cameras
 
-**Status: the toolchain is verified ABI-exact. Running a binary on hardware is not yet
-confirmed** — the transfer route is the SD card and the card has not yet been back in a camera
-since staging. **[M]** on everything below except the final execution step, which is **[?]**.
+**Status: CONFIRMED RUNNING ON HARDWARE (57.x, 2026-08-10).** Three binaries built with this
+toolchain have executed on a live `icam365` 57.x unit over the SSH transport: a `mqtt_probe`, a
+resident `icam365_mqtt_agent` (holds an MQTT session, polls GPIO, drives the mixer), and two
+throwaway syscall probes. The `[?]` on the execution step is discharged — but see
+**"Static vs dynamic"** below, because *how* you link decides whether the thing works.
 
 ## 🔴 The one thing to know — and the first version of this page got it WRONG
 
@@ -39,6 +41,73 @@ not.**
 > you not to trust it alone.
 
 ⚠️ A glibc toolchain works on neither.
+
+## 🔴 Static vs dynamic — BUILD DYNAMIC. Static silently breaks time and select.
+
+**MEASURED 2026-08-10 on a 57.x unit. Same source, same camera, only the linkage differs:**
+
+| function | `-static` | dynamic |
+|---|---|---|
+| `select()` | **ENOSYS (38)** | works |
+| `clock_gettime(CLOCK_MONOTONIC)` | **ENOSYS (38)** | rc=0 — but see below |
+| `time(NULL)` | **returns 0** | works |
+
+A statically linked uClibc binary here cannot reach several syscalls, **and they fail silently
+into wrong values rather than crashing.** That single property produced three separate
+"mysteries", each of which cost a debugging cycle:
+
+* an apparently broken `select()` — it is fine when linked dynamically;
+* a keepalive that never fired, because the timer was built on a `clock_gettime` that returned
+  −1 and left the `timespec` as garbage. Symptom: an MQTT broker dropping the client at
+  1.5 × keepalive — **91 s, reproducibly** — with the timing code looking correct;
+* `time(NULL)` returning 0, so any wall-clock logic silently froze.
+
+Dynamic is also **8× smaller**: 13,544 vs 107,928 bytes for the same agent. That matters when
+persistence means putting the binary in `/bak`, a jffs2 partition with ~844 K free — 1.6 % of
+the remaining space instead of 12.8 %.
+
+⚠️ This is why the `Makefile` does not default to `-static`. It previously had no stated reason,
+so the flag looked like a free robustness win. It is the opposite.
+
+### 🔴 And even DYNAMIC, there is no sub-second clock in libc
+
+Do not stop at "dynamic fixes the clock". **MEASURED with sentinels pre-loaded into the structs,
+so the OUTPUT could be inspected rather than the return code:**
+
+```
+clock_gettime(CLOCK_MONOTONIC) -> rc=0, tv_sec SET, tv_nsec UNTOUCHED   (sentinel survived)
+gettimeofday()                 -> rc=0, tv_sec SET, tv_usec UNTOUCHED   (sentinel survived)
+```
+
+Both **report success and populate only whole seconds.** Any code computing
+`sec*1000 + nsec/1000000` is therefore adding uninitialised stack memory as its sub-second term.
+
+🔑 **For sub-second monotonic timing on these cameras, read `/proc/uptime`.** It is monotonic,
+actually populated, and has 10 ms resolution (measured advancing `4068.02 → .19 → .36`). One
+small file read per sample.
+
+⚠️ **The rule this is an instance of:** a success return is not evidence that the output was
+filled in. That is the same rule as the firmware's HTTP `200` meaning *parsed*, not *honoured* —
+here it appears one layer down, at the syscall boundary. Check the output, not the status.
+(I had `rc=0 sec=3206 nsec=-1` on screen for an hour, where `-1` was my own sentinel, and read
+it as "works".)
+
+## ⚠️ `which` LIES on these cameras — use `busybox --list`
+
+`which nc` prints `/usr/bin/nc`. That path is a **symlink to busybox**, and `nc` is not a
+compiled-in applet, so it fails at runtime with `applet not found`. **Dozens of `/usr/bin`
+entries dangle the same way**, including `basename`, `bc`, `bzcat`, `chrt`, `cksum`, `cmp`,
+`crontab`, `cut`, `diff`, `dirname`, `dos2unix`.
+
+🔑 One property, many surprises: `stat`, `wc`, `cut`, `pidof`, `timeout`, `diff`, `setsid`,
+`nohup`, `dirname` and `basename` were each discovered missing separately, over hours, because
+`which` reports success for every one of them. **A dangling symlink and a working binary are
+indistinguishable to `which`.** Check the applet list, and check remote commands against it
+rather than against POSIX habit — these failures print to stderr while the surrounding command
+limps on, so the visible symptom lands wherever the empty string does.
+
+There is also **no usable TCP client at all**: no `curl`, no `wget`, no `nc`, no
+`mosquitto_pub`. `httpclt` speaks HTTP only. Anything that needs a socket has to be compiled.
 
 ## Toolchain
 
