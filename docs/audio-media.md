@@ -139,8 +139,15 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > was also the *weaker* argument. 🔑 **Immunity-by-coincidence never tests the thing it exempts:**
 > if the preceding clip always matched, misalignment would be undetectable rather than disproved,
 > and the claim dies the moment anyone finds a counterexample. **The counterexamples are the
-> evidence.** *(The error was mine: four sampled rows were self-preceded and I stated it as a
-> property of the cluster.)*
+> evidence**, and they establish *"the lag didn't matter"* where the exemption could only ever have
+> established *"the lag can't have mattered here."*
+>
+> 🔑 **How the false version got in — a table without its denominator.** Four rows were presented,
+> all self-preceded; the cluster has eight. **Neither the table nor the reading of it carried
+> "four of eight."** ⚠️ **A partial table invites generalisation unless it states what it is a part
+> of** — so the presenter names the denominator, and the reader asks for it when it's missing.
+> **Both steps failed here, which is why it is recorded as a shared lesson rather than either
+> party's error.**
 >
 > 🔑 **The method is worth stealing: rather than fighting the one-row lag, exploit it.** If a row
 > shows its predecessor's values, then **every play reports what came before it, for free** — which
@@ -149,16 +156,18 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > ⚠️ **Two cautions on that dataset.** Per-row assignment is **approximate where consecutive plays
 > share an identical elapsed value**, so the clusters are solid but individual early rows should not
 > be quoted. And a second derivation from two same-clip families gives **slope 1.70, floor 1.09** —
-> reassuringly close to `1.731 / 1.036`. ⚠️ **Whether that is independent confirmation depends on a
-> provenance nobody has stated:** if both readings come from the same history rows it is
-> [subset stability, not replication](method.md) — the fifth gate; if the second was timed
-> device-side it is a genuinely independent vantage, and a materially stronger claim. **The method
-> as described reads as history analysis, so it is recorded here as corroboration rather than
-> replication — deliberately the weaker reading until asked.**
+> reassuringly close to `1.731 / 1.036`. ✅ **Asked and answered: both readings come from the same
+> history rows**, so this is [**subset stability, not replication**](method.md) — the fifth gate.
+> **The two figures are one observation analysed twice**, and 🔴 **no independent vantage for the
+> slope exists yet.** Real replication would require timing it **device-side**, which is a camera
+> contact and therefore scheduled, not casual. **[M]** on the provenance.
 >
-> 🔑 **Note what nearly happened: a gate-5 flag was itself about to rest on an unchecked provenance
-> assumption.** *"Same vantage or not"* is the question this page has now got wrong four times, and
-> **applying a gate is not exempt from the gate.**
+> 🔑 **Note what nearly happened twice.** The weaker reading was published *provisionally* because
+> the provenance was unstated — and **a gate-5 flag was itself about to rest on an unchecked
+> provenance assumption.** *"Same vantage or not"* is the question this page has now got wrong four
+> times, and **applying a gate is not exempt from the gate.** ✅ Asking cost one message; the answer
+> made a number we all wanted to believe count for **less**, which is the direction that tells you
+> the question was worth asking.
 >
 > ### ⚠️ The row-alignment trap — real in general, ABSENT on this path
 >
@@ -196,6 +205,13 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > failure mode**, and the loudest failures never touch it. **[M]** *(30 h of history contains exactly
 > two recorded failures and both are the connection kind — so the ceiling is **not** obtainable from
 > existing telemetry, and still needs one deliberate failed play.)*
+>
+> ✅ **And that measurement is cheaper than it sounds: a failed play makes NO SOUND.** `playaudio` on
+> a nonexistent file returns `200 OK` and never reaches the decoder, so sourcing the ceiling is a
+> **silent** camera contact. ⚠️ **[I]** It does still take the device lock, so it can contend with a
+> live button press — **which makes it schedulable rather than casual**, not because it is loud but
+> because it is exclusive. 🔑 *Silent is not the same as harmless on a device with one speaker and
+> one lock.*
 >
 > 🔑 **The publishable artifact here is a SENSITIVITY TABLE, not a verdict.** The ack's verifiability
 > is undetermined pending one measurement, and this is precisely how it depends on it:
