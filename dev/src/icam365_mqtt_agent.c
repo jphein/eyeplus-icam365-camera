@@ -4,10 +4,29 @@
  * Home Assistant via MQTT device discovery. Replaces the SSH-piped button path;
  * SSH remains for admin/deploy/debug only.
  *
- * BUILD (uClibc — a glibc toolchain makes binaries this camera CANNOT load, and it
- * fails at exec in a way that reads like a missing file):
+ * 🔴 BUILD DYNAMIC. DO NOT ADD -static. MEASURED on this camera:
+ *
+ *      function                     static        dynamic
+ *      select()                     ENOSYS (38)   works
+ *      clock_gettime(MONOTONIC)     ENOSYS (38)   works
+ *      time(NULL)                   returns 0     works
+ *
+ *   A statically linked uClibc binary here cannot reach several syscalls, and they
+ *   fail SILENTLY into wrong values rather than crashing. That single property
+ *   explains three separate "mysteries" that each cost a debugging cycle: an
+ *   apparently broken select(), a keepalive that never fired, and timers that
+ *   stopped. It is also why the repo Makefile does not default to -static — now
+ *   with a documented reason.
+ *
+ *   Dynamic is additionally 8x smaller (13.5 KB vs 108 KB), which matters because
+ *   persistence means putting this in /bak, a jffs2 partition with ~844 KB free.
+ *
  *   $TOOLCHAIN/bin/arm-linux-gcc -O2 -march=armv7-a -mfpu=vfpv4 -mfloat-abi=hard \
- *       -no-pie -static -Wall -Wextra -o icam365_mqtt_agent icam365_mqtt_agent.c
+ *       -no-pie -Wall -Wextra -o icam365_mqtt_agent icam365_mqtt_agent.c
+ *
+ * ⚠️ A GLIBC toolchain is a different and equally fatal mistake: it produces
+ *    binaries this camera cannot load at all, failing at exec in a way that reads
+ *    like a missing file. Use the uClibc toolchain from dev/Makefile.
  *
  * RUN:  icam365_mqtt_agent <broker-ip> <port> <user> <pass>
  *
@@ -128,7 +147,26 @@ static void on_sig(int s) { (void)s; running = 0; }
 static long now_ms(void)
 {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    /* 🔴 CHECK THE RETURN. Ignoring it cost three debugging cycles: in a STATIC
+     * build on this camera clock_gettime returns -1/ENOSYS and leaves ts as
+     * garbage, so now_ms() produced a nonsense constant, every timer silently
+     * stopped firing, and the only visible symptom was the broker dropping us at
+     * 1.5x keepalive — 91 s, reproducibly, with the timing code sitting there
+     * looking correct.
+     *
+     * A time source that fails silently is the worst kind, because everything
+     * downstream keeps computing confidently with a frozen clock. */
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        static int warned = 0;
+        if (!warned) {
+            warned = 1;
+            fprintf(stderr, "clock_gettime(MONOTONIC) failed errno=%d — "
+                            "falling back to time(); is this a STATIC build?\n",
+                    errno);
+        }
+        time_t t = time(NULL);
+        return (long)t * 1000L;
+    }
     return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
@@ -456,11 +494,59 @@ int main(int argc, char **argv)
 
         int last = read_pin(BTN_PIN), cand = last, agree = 0;
         if (last < 0) last = 1, cand = 1;
-        time_t last_ping = time(NULL), last_cap = 0;
+        /* 🔴 MONOTONIC, NOT WALL CLOCK — and using time(NULL) here cost two
+         * debugging cycles. This camera's clock STEPS (observed correcting by ~9 h
+         * in one session, and p2pcam runs a scheduled-reboot timer that touches
+         * time). A wall-clock delta can therefore stall or go NEGATIVE, so
+         * `now - last_ping >= 30` never becomes true, the PINGREQ is never sent,
+         * and the broker times the client out at 1.5x keepalive — measured at
+         * exactly 91 s, twice, with the keepalive code sitting right there looking
+         * correct.
+         *
+         * 🔑 I had ALREADY switched the press-duration timer to CLOCK_MONOTONIC for
+         *    precisely this reason, in this same file, and still reached for
+         *    time(NULL) for the keepalive. Fixing a hazard in one place does not fix
+         *    the habit — grep for the pattern, not just the symptom. */
+        long last_ping_ms = now_ms(), last_cap_ms = 0;
         long press_start_ms = 0;
         unsigned char buf[4096];
 
         while (running) {
+            /* ---- housekeeping FIRST -----------------------------------
+             * 🔴 THIS MUST RUN BEFORE ANY `continue`, AND IT USED TO NOT.
+             *
+             * The keepalive originally sat at the BOTTOM of this loop. Every
+             * read_pin() forks a `gio` child, so SIGCHLD lands constantly and
+             * poll() returns EINTR often — and each EINTR `continue` jumped past
+             * the end of the body, skipping the ping. The broker then timed us out
+             * at 1.5x keepalive: measured at 91 seconds, every time.
+             *
+             * 🔑 The EINTR fix that stopped a crash loop silently introduced a
+             *    90-second one. `continue` plus end-of-loop housekeeping is the
+             *    trap — work is only "periodic" if EVERY path reaches it. Putting
+             *    it first makes that true by construction rather than by review.
+             */
+            long now = now_ms();
+            if (now - last_ping_ms >= (KEEPALIVE / 2) * 1000L) {
+                unsigned char ping[2] = { 0xC0, 0x00 };
+                if (wr(fd, ping, 2) < 0) {
+                    fprintf(stderr, "keepalive write failed errno=%d\n", errno);
+                    break;
+                }
+                last_ping_ms = now;
+                /* Logged so the NEXT failure is diagnosable in one run instead of
+                 * three: a silent keepalive is indistinguishable from a keepalive
+                 * that never fires, which is exactly what happened here. */
+                fprintf(stderr, "ping\n");
+            }
+            /* Refresh liveness periodically — a value published once at connect
+             * would be a snapshot presented as a state, and p2pcam can die long
+             * after we came up. */
+            if (now - last_cap_ms >= 60000L) {
+                last_cap_ms = now;
+                mqtt_publish(fd, T_CAP, p2pcam_alive() == 1 ? "yes" : "no", 1, 1);
+            }
+
             /* Poll the button between socket reads: one short wait serves both,
              * so neither starves.
              *
@@ -579,22 +665,6 @@ int main(int argc, char **argv)
                 }
             }
 
-            time_t now = time(NULL);
-            /* Refresh liveness periodically — a value published once at connect
-             * would be a snapshot presented as a state, and p2pcam can die
-             * (it is what start.sh's crash path exists for) long after we came up. */
-            if (now - last_cap >= 60) {
-                last_cap = now;
-                mqtt_publish(fd, T_CAP, p2pcam_alive() == 1 ? "yes" : "no", 1, 1);
-            }
-            if (now - last_ping >= KEEPALIVE / 2) {
-                unsigned char ping[2] = { 0xC0, 0x00 };
-                if (wr(fd, ping, 2) < 0) {
-                    fprintf(stderr, "keepalive write failed errno=%d\n", errno);
-                    break;
-                }
-                last_ping = now;
-            }
         }
         /* Say goodbye explicitly when we are leaving on purpose. The LWT covers
          * the crash case; this covers the clean one, so `offline` is not left to
