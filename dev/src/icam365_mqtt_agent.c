@@ -136,6 +136,17 @@ typedef char ceiling_assert[(GAIN_CEILING <= GAIN_HARD_MAX) ? 1 : -1];
                              * product before believing it.                    */
 #define KEEPALIVE      60
 
+/* How long to wait for wlan0 at startup: 2 s x 90 = 180 s. Bounded on purpose — an
+ * agent that spins forever on a genuinely absent interface is harder to diagnose than
+ * one that exits with a reason. See the retry block in main() for why this exists. */
+#define MAC_WAIT_S     2
+#define MAC_WAIT_TRIES 90
+
+/* Heartbeat period. Covers the case a Last Will CANNOT: an agent that never connected
+ * arms no will, so the stale retained "online" outlives it. A freshness signal is the
+ * only thing that distinguishes "healthy" from "never started". */
+#define HEARTBEAT_MS   60000L
+
 /* Local reject threshold, mirroring HA's guard. The agent measures the duration,
  * so it can give the feedback immediately instead of waiting for a round trip that
  * produces nothing visible. */
@@ -238,6 +249,7 @@ static void sleep_s(int secs)
 
 static char T_STATUS[128], T_BUTTON[128], T_GAIN[128], T_GAIN_SET[128];
 static char T_CAP[128], T_PLAY_SET[128], T_PLAY_RES[128], T_DISCOVERY[160];
+static char T_UPTIME[128];
 
 static void build_topics(void)
 {
@@ -246,6 +258,7 @@ static void build_topics(void)
     snprintf(T_GAIN,      sizeof T_GAIN,      "icam365/%s/gain",       MAC_FLAT);
     snprintf(T_GAIN_SET,  sizeof T_GAIN_SET,  "icam365/%s/gain/set",   MAC_FLAT);
     snprintf(T_CAP,       sizeof T_CAP,       "icam365/%s/capture",    MAC_FLAT);
+    snprintf(T_UPTIME,    sizeof T_UPTIME,    "icam365/%s/uptime",     MAC_FLAT);
     snprintf(T_PLAY_SET,  sizeof T_PLAY_SET,  "icam365/%s/play/set",   MAC_FLAT);
     snprintf(T_PLAY_RES,  sizeof T_PLAY_RES,  "icam365/%s/play/result",MAC_FLAT);
     snprintf(T_DISCOVERY, sizeof T_DISCOVERY,
@@ -469,7 +482,7 @@ static int read_pin(int pin)
 static void publish_discovery(int fd)
 {
     static char j[2048];
-    snprintf(j, sizeof j,
+    int need = snprintf(j, sizeof j,
       "{\"dev\":{\"ids\":\"icam365_%s\",\"name\":\"iCam365 .230\","
       "\"cns\":[[\"mac\",\"%s\"]],\"mf\":\"EYEPLUS / iCam365\","
       "\"mdl\":\"Augentix HC1703L\"},"
@@ -483,10 +496,36 @@ static void publish_discovery(int fd)
                   "\"mode\":\"slider\",\"uniq_id\":\"icam365_%s_gain\"},"
         "\"cap\":{\"p\":\"binary_sensor\",\"name\":\"Capture alive\","
                  "\"stat_t\":\"%s\",\"pl_on\":\"yes\",\"pl_off\":\"no\","
-                 "\"uniq_id\":\"icam365_%s_capture\"}"
+                 "\"uniq_id\":\"icam365_%s_capture\"},"
+        /* ⚠️ NAMED "Uptime", NOT "Agent uptime". HA derives the entity_id from the
+         * device name plus this one, so "Agent uptime" would become
+         * sensor.icam365_230_agent_uptime — and the staleness automation on the HA
+         * side references sensor.icam365_230_uptime. That automation is fail-closed,
+         * so a mismatch would not fail silently: it would alert every 5 minutes
+         * forever about a sensor that never existed. Caught by reading, before
+         * either side shipped. Change one of these two and you must change both. */
+        "\"up\":{\"p\":\"sensor\",\"name\":\"Uptime\",\"stat_t\":\"%s\","
+                "\"unit_of_meas\":\"s\",\"dev_cla\":\"duration\","
+                "\"uniq_id\":\"icam365_%s_uptime\"}"
       "}}",
       MAC_FLAT, MAC_COLON, T_STATUS, T_BUTTON, MAC_FLAT,
-      T_GAIN_SET, T_GAIN, GAIN_CEILING, MAC_FLAT, T_CAP, MAC_FLAT);
+      T_GAIN_SET, T_GAIN, GAIN_CEILING, MAC_FLAT, T_CAP, MAC_FLAT,
+      T_UPTIME, MAC_FLAT);
+    /* 🔴 REFUSE TO PUBLISH A TRUNCATED PAYLOAD. snprintf() truncates SILENTLY and
+     * returns the length it WANTED, so a buffer one component too small yields
+     * invalid JSON that HA discards without a word: no entities appear, nothing
+     * explains it, and the camera looks broken while the agent reports success.
+     * Currently ~870 of 2048 bytes, so there is room — but the next component added
+     * is exactly when this bites, and it would bite silently. Publishing nothing and
+     * saying so is strictly better than publishing half a device. */
+    if (need < 0 || (size_t)need >= sizeof j) {
+        fprintf(stderr, "discovery payload would need %d bytes but the buffer is "
+                        "%u — NOT publishing truncated JSON. Grow j[] and rebuild; "
+                        "HA silently ignores malformed discovery, so this would "
+                        "otherwise present as 'the entities never appeared'.\n",
+                need, (unsigned)sizeof j);
+        return;
+    }
     /* Retained: HA must find the device after ITS own restart, not only after
      * ours. Discovery and state are retained; COMMAND topics never are — a
      * retained command replays to every new subscriber, so a retained play would
@@ -542,12 +581,43 @@ int main(int argc, char **argv)
         return 2;
     }
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig); signal(SIGPIPE, SIG_IGN);
-    if (read_mac() != 0) {
-        /* Refuse to run rather than invent an identity: a wrong MAC here would
-         * collide two cameras in HA's device registry, which is the exact failure
-         * the MAC keying exists to prevent. */
-        fprintf(stderr, "cannot read wlan0 MAC — refusing to start\n");
-        return 3;
+    /* 🔴 BOUNDED RETRY, BECAUSE THE ONE-SHOT VERSION MADE PERSISTENCE UNTESTABLE.
+     *
+     * The refuse-rather-than-invent rule below is right and unchanged: a wrong MAC
+     * would collide two cameras in HA's device registry, the exact failure the MAC
+     * keying exists to prevent. What was wrong was WHERE the check sat — outside the
+     * reconnect loop, so a single failure was fatal.
+     *
+     * The boot hook runs from `custom_pre_init.sh`, i.e. at PRE-INIT, where wlan0
+     * very likely does not exist yet. So the one-shot version would:
+     *   - pass every hand test, because a human tests with the network already up;
+     *   - exit rc=3 on every real cold boot and never come back.
+     *
+     * 🔑 And the failure would have been INVISIBLE. A Last Will is registered by a
+     *    CONNECT, so an agent that never connects never arms one — while the RETAINED
+     *    "online" from the previous session persists, along with retained gain and
+     *    capture values. HA would show the device available and healthy over a dead
+     *    agent and a button that does nothing.
+     *
+     * So: wait for the interface, never invent an identity, and give up loudly after
+     * a bounded wait rather than spinning forever.
+     */
+    {
+        int tries = 0;
+        while (read_mac() != 0) {
+            if (++tries >= MAC_WAIT_TRIES) {
+                fprintf(stderr, "cannot read wlan0 MAC after %d attempts (%ds) — "
+                                "refusing to start rather than invent an identity\n",
+                        tries, MAC_WAIT_TRIES * MAC_WAIT_S);
+                return 3;
+            }
+            if (tries == 1)
+                fprintf(stderr, "wlan0 MAC not readable yet — waiting for the "
+                                "interface (pre-init boot is expected here)\n");
+            sleep_s(MAC_WAIT_S);
+        }
+        if (tries)
+            fprintf(stderr, "wlan0 appeared after %ds\n", tries * MAC_WAIT_S);
     }
     fprintf(stderr, "identity: %s\n", MAC_COLON);
     build_topics();
@@ -589,7 +659,7 @@ int main(int argc, char **argv)
          *    precisely this reason, in this same file, and still reached for
          *    time(NULL) for the keepalive. Fixing a hazard in one place does not fix
          *    the habit — grep for the pattern, not just the symptom. */
-        long last_ping_ms = now_ms(), last_cap_ms = 0;
+        long last_ping_ms = now_ms(), last_cap_ms = 0, last_hb_ms = 0;
         long press_start_ms = 0;
         /* One-time instrumentation: the loop period determines the SMALLEST press
          * this agent can physically detect (period x DEBOUNCE). Assuming it equals
@@ -642,6 +712,21 @@ int main(int argc, char **argv)
             if (now - last_cap_ms >= 60000L) {
                 last_cap_ms = now;
                 mqtt_publish(fd, T_CAP, p2pcam_alive() == 1 ? "yes" : "no", 1, 1);
+            }
+            /* 🔑 FRESHNESS, not liveness — and the value is free. now_ms() already
+             * reads /proc/uptime, so now/1000 IS the camera's uptime in seconds and
+             * resets on reboot, which is exactly the semantic HA wants.
+             *
+             * Why this exists at all: availability alone cannot report an agent that
+             * NEVER STARTED, because a will is armed by a CONNECT. Retained "online"
+             * from the previous session then sits over a dead agent. HA watches this
+             * topic going stale instead, which catches all three cases — died after
+             * connecting, never started, and network partition. */
+            if (now - last_hb_ms >= HEARTBEAT_MS) {
+                last_hb_ms = now;
+                char up[24];
+                snprintf(up, sizeof up, "%ld", now / 1000L);
+                mqtt_publish(fd, T_UPTIME, up, 1, 1);
             }
 
             /* Poll the button between socket reads: one short wait serves both,
