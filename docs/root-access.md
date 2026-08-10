@@ -137,6 +137,23 @@ edits. Pull the card, power-cycle, and the unit is bit-for-bit stock.
 
 ⚠️ **Removing the card does not stop a running `telnetd`.** Only a power cycle does.
 
+> ### 🔴 Say it plainly: `:2323` is an **unauthenticated root shell on the camera VLAN**
+>
+> `telnetd -l /bin/sh` skips login *by design* — that is what makes it a reliable rescue hatch, and
+> it is also exactly what it sounds like. **Anyone who can reach the camera's address gets `uid=0`,
+> no credential, no log.** **[M]**
+>
+> This does not change the recommendation — it is the most reliable path onto these units and the
+> recovery net when SSH breaks. **It changes what the VLAN is carrying.**
+> [security.md](security.md) argues that VLAN isolation is the only control these cameras have;
+> **`:2323` is the strongest single reason that argument has to hold.** A credential leak exposes
+> data; this exposes the machine, to anyone, silently.
+>
+> ⚠️ **Scope: this is an INSTALLED-hook property, not stock.** A stock unit has no `telnetd` hook —
+> the archived flash dump has no such line in `start.sh`, and no `custom_pre_init.sh` at all. **[S]**
+> So this is a surface *this project adds* to every unit it provisions. **Know which units carry
+> it**, and treat "the camera VLAN is isolated" as a live dependency rather than a background fact.
+
 ## 🔴 SSH: four stacked defects, all producing the same symptom
 
 **`dropbear -R` can never work on these cameras**, and it fails in the way this repo keeps
@@ -185,9 +202,51 @@ connect and read the log. Guessing was hopeless: four causes, one message.
    ✅ `-r` only **reads**, so `/bak` may stay mounted **ro** — which is why this survives boot.
 4. **Bind-mount the escrow onto the passwd home**: `mount -o bind /bak/root /root`.
    **This must be in the boot hook**, before dropbear starts, or SSH breaks on the next reboot.
-5. **Put an `ssh-rsa` key in `authorized_keys`** and connect with
-   `-o PubkeyAcceptedAlgorithms=+ssh-rsa` — modern OpenSSH disables SHA-1 RSA signatures by
-   default, which this 2016 server is the only thing that speaks.
+
+> ### ⚠️ Consequence of step 4: **adding a user key is a `/bak` FLASH WRITE**
+>
+> The bind mount means `authorized_keys` physically lives at **`/bak/root/.ssh/authorized_keys`**,
+> on the **`ro` jffs2 boot partition**. So `-r` host keys can be *read* with `/bak` left `ro`
+> (which is why step 3 survives boot), but **adding or rotating a user key requires
+> `mount -o rw,remount /bak` → write → `sync` → remount `ro`.** **[M]**
+>
+> 🔴 That is a flash write on a device whose **firmware-flash trigger sits in `p2pcam`'s exit
+> path** — the standing hazard documented in [imaging-controls.md](imaging-controls.md). It is not
+> a reason to avoid the change; it is a reason not to do it casually or repeatedly.
+>
+> ✅ **Rehearse it with ZERO flash writes.** Bind-mount a `/tmp` copy over `/root`, put the
+> candidate `authorized_keys` there, and verify the key actually authenticates — *then* commit it to
+> flash. **[M]** 🔑 This converts an irreversible flash write into a dry run, and it is the pattern
+> to use for anything that lands in `/bak`. The general rule this repo keeps relearning: **verify by
+> effect before you pay the irreversible cost, not after.**
+5. **Put an ECDSA (`nistp256`) key in `authorized_keys`.** ✅ It just works — no client flags, no
+   deprecated algorithms. See the correction below before reaching for `ssh-rsa`.
+
+> ### ✅ CORRECTED 2026-08-10: `ssh-rsa` is **not** the only option, and it is a time bomb
+>
+> Step 5 used to read *"put an `ssh-rsa` key in `authorized_keys` and connect with
+> `-o PubkeyAcceptedAlgorithms=+ssh-rsa` — which this 2016 server is the only thing that speaks."*
+> **The second half is wrong.**
+>
+> 🔑 **Dropbear 2016.74 on these units accepts ECDSA (`nistp256`) user keys** — measured from
+> OpenSSH 10.3p1. **[M]**
+>
+> The error was a reasonable one and worth naming: defect #4 above correctly rules out **ed25519**,
+> and "the newest type fails, so use the oldest" is a natural leap. **It skips the middle.**
+> ECDSA is older than ed25519, newer than SHA-1 RSA, and this 2016 server supports it.
+>
+> 🔴 **Why this matters more than tidiness: `ssh-rsa` works today and dies on a client upgrade.**
+> OpenSSH has disabled SHA-1 `ssh-rsa` **by default since 8.8** and continues to deprecate it. A
+> channel built on it needs `PubkeyAcceptedAlgorithms=+ssh-rsa` forever, on every client, and
+> breaks the first time someone upgrades a workstation or a container base image — **at which point
+> the failure lands on whatever depends on the camera, not on whoever chose the key type.**
+> That is this repo's signature hazard with a delay fuse: it looks like it works, until it silently
+> doesn't.
+>
+> ✅ **Use ECDSA.** `ssh-rsa` remains a working fallback — keep it documented, don't build on it.
+>
+> ℹ️ **This corrects the DOC, not the deployment.** The live integration already uses a dedicated
+> ECDSA key. **[M]**
 
 **Verified by effect on a live unit: `SSH_LOGIN_OK`, `uid=0(root)`, and two `ssh-keyscan`s
 returning identical fingerprints** — a stable host identity, where `-R` would have produced a
