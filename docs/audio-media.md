@@ -1,0 +1,327 @@
+# Audio and media on 57.x — the speaker, the microphone, and the CGI that drives them
+
+> ## 🔴 PLATFORM SCOPE: **Augentix 57.x only.** [M]
+>
+> Everything here is measured on 57.x units or read out of a 57.x `/bak` partition
+> (`p2pcam.sqfs`, kernel `3.18.31`). **47.x xmedia is a different platform** with a different
+> vendor binary (`/p2pcam/ipc`, not `/p2pcam/p2pcam`) and a `:8001` that already differs on
+> `/snapshot`. **Nothing on this page may be assumed to hold there.** See
+> [vendor-api.md](vendor-api.md) for the platform split.
+
+**[M]** measured · **[S]** read from the vendor binary/scripts · **[I]** inferred.
+
+---
+
+## 🔑 The speaker path is an unauthenticated HTTP CGI: `:8001/playaudio`
+
+```
+GET http://<cam>:8001/playaudio?file=/tmp/VOICE/<clip>.wav
+```
+
+Returns **`200` / body `OK`**, no auth, and **blocks for roughly the length of the clip**. The
+camera plays the file out of its own speaker. **[M]** — confirmed by effect, JP at the device.
+
+**Three independent sources agree, which is why this is `[M]` and not a hopeful `[S]`:**
+
+| Source | What it shows | |
+|---|---|---|
+| `/bak/auto_test.sh` (factory burn-in script) | `cgi_cmd 'playaudio?file=/tmp/VOICE/alarm.wav' &` — the vendor's own caller | **[S]** |
+| `p2pcam` binary `.rodata` | `playaudio` in the `:8001` dispatch string table, plus `g_playaudio_mSem`, `avcodecPlayAudioFile`, `------playSound %s` | **[S]** |
+| The live camera | request issued, sound heard from the unit | **[M]** |
+
+The caller idiom, verbatim from `/bak/auto_test.sh`: **[S]**
+
+```sh
+cgi_cmd()
+{
+    httpclt get 'http://127.0.0.1:8001/'$1
+}
+...
+cgi_cmd 'playaudio?file=/tmp/VOICE/alarm.wav' &
+```
+
+`httpclt` targets loopback because the script runs on-device. **The port is bound on the LAN
+too** and answers the same request from off-box, unauthenticated — that is how this was confirmed.
+**[M]**
+
+> ### ⚠️ Recorded honestly: this repo has been wrong about "the speaker made a sound" twice
+>
+> Two earlier confirmations of audio-out were withdrawn — see the README's audio section. The
+> failure mode was never the request; it was **attributing a heard sound to the device under
+> test**. What settles it is *source attribution* (ear at the unit) plus a *time anchor* (sound
+> falls inside a window in which something was transmitted). The `playaudio` confirmation rests on
+> the same standard as the accepted `818` one: JP at the unit. **If you re-verify, re-verify the
+> attribution, not the status code.**
+
+### The parameters are not fully mapped
+
+The handler's neighbouring strings are `para`, `name`, `mode`, `file`, `filepath`, plus a log line
+`#%s file %s sec %d mode %d` and a separate `/tmp/VOICE/%s` formatter. **[S]**
+
+**[I]** That suggests `file=` (absolute path) is one of several accepted forms, with a `name=`
+variant resolved under `/tmp/VOICE/`, and optional `sec` / `mode`. **Only `file=` with an absolute
+path is measured.** Do not publish the others until one is exercised — on this firmware family a
+`200` means *parsed*, not *honoured*.
+
+---
+
+## 🔴 This refutes the repo's "`:8001` is exactly two endpoints"
+
+[vendor-api.md](vendor-api.md#-retracted-2026-08-09-the-whole-api-is-two-endpoints) carried
+**"4826 paths fuzzed, exactly two exist" [M]**. The fuzz result was real; the universal claim drawn from it was not.
+**`playaudio` is a third**, and the binary's dispatch string table holds **42 candidate tokens**,
+of which exactly **three** are confirmed to work. The corrected table now lives in
+[vendor-api.md](vendor-api.md#-retracted-2026-08-09-the-whole-api-is-two-endpoints).
+
+🔑 **The lesson is the useful part: 4826 guessed paths lost to one `cat` of a vendor script.**
+`playaudio`, `buleled`, `ircut_only`, `testdualsensor` are not dictionary words and no wordlist
+was ever going to contain them. **The device was carrying the endpoint list the whole time** — in
+`/bak/auto_test.sh`, and in `p2pcam`'s own `.rodata`. On a platform where you already have the
+firmware, **enumerate from the binary, not from SecLists.**
+
+> ### ⚠️ And the counter-lesson, which this same script supplies
+>
+> `auto_test.sh` also calls **`cgi_cmd 'redled?mode=on'`** — and **`redled` does not exist as a
+> string anywhere in `p2pcam`** (exact-match grep, zero hits; `buleled`, `redinfra`,
+> `testredled` and `testblueled` all hit). **[S]**
+>
+> **So the factory script calls at least one endpoint the firmware does not implement.** A vendor
+> script is a *lead*, not a contract. Every path mined out of it needs the same treatment
+> `playaudio` got: present in the binary **and** confirmed by effect. This page's own method
+> contains its own control, which is the only reason the `playaudio` claim is worth more than the
+> `redled` one.
+
+---
+
+## ❌ Why a standalone ALSA player cannot work here
+
+**`p2pcam` owns both ALSA devices exclusively** — `pcmC0D0p` (playback) and `pcmC0D0c` (capture)
+are held open for the life of the process. A second writer gets a busy device. **[M]** (measured
+on the live unit this session; not re-derived from the archive).
+
+Corroborating, from the archive: **[S]**
+
+* `p2pcam` is linked against `libasound` and drives it directly — `snd_pcm_hw_params_set_format`,
+  `set_rate_near`, `set_channels`, `snd_pcm_drain`, `snd_pcm_drop`, `snd_pcm_close`.
+* **busybox on these units has no `aplay`, no `arecord`, no `speaker-test`** — full applet list
+  from the flash dump contains none of them.
+
+**So there is exactly one speaker path, and it runs through the process that already owns the
+device.** The CGI is not a convenience wrapper over ALSA; it is the *only* door. **[M]**
+
+🔑 This is the same shape as the rest of the platform: **the capability is real, and it is
+reachable only through the vendor's own surface.** Compare day/night, AI detection and two-way
+talk, all of which are vendor-channel-only.
+
+---
+
+## ❌ No RTSP / ONVIF backchannel — do not plan around one
+
+Already measured and recorded in [onvif.md](onvif.md) and the README: ten ONVIF audio-output
+operations decline, the SDP is **`recvonly`**, and the RTSP backchannel `Require` header is
+**answered `200` and silently ignored** where RFC 2326 mandates `551`. **[M]**
+
+🔴 **Consequence for Home Assistant: go2rtc / WebRTC two-way audio cannot drive this speaker.**
+The "talk" button in a WebRTC card has nothing to connect to. **Use the CGI.** A `200` on the
+`Require` probe is the exact trap this firmware family specialises in — it looks like the
+backchannel negotiated.
+
+---
+
+## ✅ Microphone — it is the RTSP audio track
+
+```
+rtsp://<cam>:554/0/av0     H.265 video + pcm_alaw (G.711 A-law), 8000 Hz, mono, 40 ms ptime
+```
+
+Always on, no auth, no mute control found. **[M]** The mic needs no vendor channel — it is simply
+the second track. See [driving-the-camera.md](driving-the-camera.md) for the vendor-channel audio
+frames, which are a *different* source from this track.
+
+---
+
+## 🔑 The audio format the device actually plays
+
+**Measured from the vendor's own clips**, extracted from `/bak/VOICE.tgz` in the flash archive:
+
+```
+RIFF (little-endian) WAVE, ITU G.711 A-law, mono, 8000 Hz     — all 11 clips
+```
+
+**[M]** (on the archived artifact). This is the same coding as the microphone track and as the
+vendor P2P audio channel — **8 kHz mono A-law is the platform's native voice format throughout.**
+
+The player dispatches on **file extension**, with `file_type` / `audioType` selected from: **[S]**
+
+```
+.amr    .g711a    .alaw    .g711_alaw
+```
+
+⚠️ **`.wav` is not in that list**, yet `.wav` is what the vendor ships and plays. **[I]** `.wav` is
+the default branch and the listed extensions select *raw/headerless* alternatives. Decoding runs
+through `avcodecPlayAudioFile`, so **[I]** other formats may well decode — **untested, and worth
+one experiment before any HA design commits to a transcode.**
+
+**Practical rule until that experiment happens:** render to **RIFF WAVE, G.711 A-law, 8 kHz,
+mono**. That is the one format the device is *observed* to play.
+
+---
+
+## ⚠️ `/tmp/VOICE` is a tmpfs — anything you push there dies at reboot
+
+From `/bak/start.sh`: **[S]**
+
+```sh
+tar -xvf /bak/VOICE.tgz -C /tmp        # line ~414, every boot
+```
+
+So `/tmp/VOICE/` is **unpacked fresh from `/bak/VOICE.tgz` on every boot**. A clip uploaded to
+`/tmp/VOICE/` plays fine and is **gone after a power cut** — which on these cameras is not a rare
+event.
+
+**The vendor's own persistence path exists and does not require hand-remounting `/bak`:** **[S]**
+
+```sh
+if [ -s "/home/VOICE.tgz" ]; then          # start.sh ~line 256
+        cp /home/VOICE.tgz /bak/VOICE.tgz   # md5-verified, retried
+        rm -f /home/VOICE.tgz
+fi
+```
+
+Drop a replacement archive at **`/home/VOICE.tgz`** (`/home` is `rw`) and the next boot promotes
+it into `/bak` with an md5 check, then deletes the staging copy. **This is the vendor's own
+idiom**, the same shape as the `hwcfg.ini` / `image.ini` / `ptz.cfg` patch paths.
+
+> ⚠️ **Untested here.** It is read from `start.sh`, not exercised. It writes to `/bak`, so it is
+> a flash write on a device whose firmware-flash trigger lives in `p2pcam`'s **exit** path — read
+> [imaging-controls.md](imaging-controls.md) and `notes/` before using it. **For TTS, you do not
+> need it at all: render to `/tmp/VOICE/` and accept that it is ephemeral.**
+
+⚠️ **Do not assume `/tmp/VOICE/alarm.wav` exists.** The factory script's example path names a clip
+that is **not in this unit's `VOICE.tgz`** (11 clips: `AddSuccess`, `ConnectFail`, `NoId`,
+`PasswordError`, `Reset`, `RouterConnect`, `ServerConnect`, `UpgradeSuccess`, `WaitWifiConfig`,
+`WiredAdd`, `WiredConnect` — no `alarm.wav`). `p2pcam` references many more clip names than any
+one unit ships. **List `/tmp/VOICE/` on the actual camera before hardcoding a path.** **[M]**
+
+---
+
+## ⚠️ Volume — three candidate controls, none of them settled
+
+| Control | Where | Status |
+|---|---|---|
+| `voice_volume` | `/bak/hwcfg.ini` key, read by `p2pcam` | **[M]** key + consumer confirmed. Observed `= 6` on icam365-02 |
+| `talk_volume` | `/bak/hwcfg.ini` key, read by `p2pcam` | **[M]** key + consumer confirmed. Observed `= 8` on icam365-02 |
+| `TCI_CMD_SET_VOLUME` / `TCI_CMD_GET_VOLUME` | vendor IPC command pair in `p2pcam` | **[S]** — a **runtime** volume path, never exercised |
+
+🔴 **TBD, pending Lucid's RE — do not design around any of these yet:**
+
+1. **The range is unknown.** `6` and `8` are observed values, not a scale. `0..N` is a *guess*;
+   nothing has established `N`, linearity, or whether `0` is mute or a rung.
+2. **The key may be absent entirely.** The archived unit's `/bak/hwcfg.ini` is **nine bytes** —
+   `[config]` and nothing else. **No `voice_volume` at all**, so the firmware has a built-in
+   default and *absence is not zero*. Anything that reads the file to display a volume must handle
+   the missing key. **[M]**
+3. **Live-reload vs reboot is unresolved.** `/bak` is mounted **`ro`** and needs
+   `mount -o rw,remount /bak` (the `mountBakRW` idiom) to edit. Worse: **`p2pcam` is boot-time-only
+   — its exit `umount`s `/p2pcam` and runs the firmware-flash check**, so it cannot be restarted in
+   place and a config change plausibly means a **reboot**. **[S]** But `reloadcfg` is in the `:8001`
+   dispatch table and `TCI_CMD_SET_VOLUME` exists, so **a runtime path may exist that makes the
+   file edit unnecessary.** Settle which before anyone remounts flash.
+
+> ### ⚠️ An unresolved tension, recorded rather than smoothed over
+>
+> `p2pcam` calls **`snd_mixer_selem_set_playback_volume_all`** — an ALSA *simple mixer* call
+> **[S]**. But `amixer` on the live unit reports **no simple controls** **[M]**. Both cannot be
+> operative. **[I]** Either those calls fail silently and the real volume path is
+> `TCI_CMD_SET_VOLUME` → a codec ioctl, or the mixer only materialises under a state not observed.
+> **This matters because it decides which of the three controls above is the real one.** Do not
+> resolve it by picking the tidier story.
+
+**HA-side amplitude scaling is the alternative** — render the clip quieter. ⚠️ On the sibling
+Anyka camera **that exact approach failed**: an always-on look-ahead compressor normalised a
+10.3 dB file-side cut straight back up, inaudibly. **Whether this platform has the same compressor
+is unknown.** If you try it, verify by ear, not by the file's dBFS.
+
+---
+
+## 🔴 Identity: key on the real MAC, never the ONVIF `unique_id`
+
+Anything that registers a camera-shaped device in HA must key on the **per-unit `wlan0` MAC**
+(`/sys/class/net/wlan0/address`, or the DHCP reservation / local cloud `/api/devices`).
+
+**Two physically distinct 57.x units report the IDENTICAL ONVIF `unique_id`**, unchanged across a
+power-cycle. **HA does not error on a duplicate — the second device silently TAKES OVER the
+first.** You add a speaker entity and a camera disappears, with nothing in any log. Full detail in
+[home-assistant.md](home-assistant.md) and the README. **[M]**
+
+This applies to a speaker `media_player` exactly as it applies to a camera entity. **A new entity
+type is a new chance to make the same mistake.**
+
+---
+
+## Home Assistant integration shape — design, not yet built **[I]**
+
+Model it on **`~/Projects/ha/custom_components/anyka_speaker/`**, which solves the same problem on
+the sibling camera: it exists because `tts.speak` cannot target a `script`, only a `media_player`.
+
+```
+tts.speak  →  media-source:// id  →  resolve to URL  →  fetch
+           →  transcode to WAV / G.711 A-law / 8 kHz / mono
+           →  push to <cam>:/tmp/VOICE/<hash>.wav
+           →  GET http://<cam>:8001/playaudio?file=/tmp/VOICE/<hash>.wav
+```
+
+Entity shape: `MediaPlayerEntityFeature.PLAY_MEDIA | MEDIA_ANNOUNCE` (+ `VOLUME_SET` **only once
+the volume question above is settled** — a slider that does nothing is worse than no slider).
+
+**Design points carried over from the anyka component, each earned there the hard way:**
+
+* **The call blocks for the clip length.** Serialise playback; do not fire overlapping requests.
+  `g_playaudio_mSem` **[S]** suggests the firmware serialises too, but do not rely on its
+  behaviour under concurrency — the repo's rule is that a `200` proves parsing, nothing more.
+* **Content-address the rendered clip.** HA already caches the TTS render; naming the pushed file
+  by hash makes a repeated phrase skip both the transcode and the upload.
+* **The upload transport is the open question.** The anyka unit had FTP. ⚠️ **How a file gets to
+  `/tmp/VOICE/` on a 57.x unit is NOT established on this page** — see [root-access.md](root-access.md)
+  for what shell access exists. **This is the gap between the design above and a working
+  integration.**
+* **One toucher.** A `media_player` polling a camera is another agent touching that device.
+
+---
+
+## 🔴 Security: an unauthenticated LAN endpoint that makes the camera speak
+
+`:8001` has **no authentication on anything**. So **anyone on the camera VLAN can make any camera
+emit any sound already on its filesystem**, unauthenticated, in one GET. **[M]**
+
+This is not a new hole — it is the same missing auth that already exposes `/snapshot`, `/ptzctrl`
+and the [credential disclosure](security.md). It is worth stating separately because **an
+audible output is a qualitatively different nuisance from a readable one**, and because it lands
+on a VLAN whose isolation is [the only control there is](security.md).
+
+**[I]** `file=` takes an unvalidated absolute path. Feeding it a non-audio file most likely just
+fails or produces noise, but the parameter is a raw filesystem path handed to a decoder by an
+unauthenticated caller. Not probed — **and not to be probed on a production unit.**
+
+---
+
+## Open questions — all TBD, several pending Lucid's RE
+
+| # | Question | Blocks |
+|---|---|---|
+| 1 | `voice_volume` / `talk_volume` **range and semantics** | any volume slider |
+| 2 | **Live-reload vs reboot** — does `reloadcfg` or `TCI_CMD_SET_VOLUME` avoid the flash write? | whether volume is safe to change at all |
+| 3 | Which volume control is **operative** (ALSA selem vs TCI ioctl) — see the recorded tension | 1 and 2 |
+| 4 | Does the decoder accept **16-bit PCM**, or is A-law mandatory? | HA transcode step |
+| 5 | **How to upload a file to `/tmp/VOICE/`** on 57.x | the whole integration |
+| 6 | `playaudio` **`name` / `sec` / `mode`** parameters | nothing critical — nice to have |
+| 7 | Are the other ~35 dispatch-table endpoints real? (`redled` was **not**) | see [vendor-api.md](vendor-api.md) |
+
+---
+
+## Provenance
+
+Live-camera measurements were taken this session on a single 57.x unit by its sole toucher.
+Everything marked **[S]** was read from an **archived flash dump** (`/bak` jffs2 → `auto_test.sh`,
+`start.sh`, `hwcfg.ini`, `VOICE.tgz`; `p2pcam.sqfs` → `p2pcam`), **not** from a live device — no
+camera was touched to produce this page.

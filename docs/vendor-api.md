@@ -46,18 +46,71 @@
 
 `Server: TAS-Tech IPCam`. Plain HTTP/1.1, **no authentication on anything**. `GET /` returns 404.
 
-## The whole API is two endpoints
+## The API is at least three endpoints, and the binary names 42
 
-**4826 paths were fuzzed** (SecLists `common.txt` plus ~60 camera/PTZ/AI-specific guesses).
-**Exactly two exist.** [M]
+> ### ✅ RETRACTED 2026-08-09: "the whole API is two endpoints"
+>
+> This section read **"4826 paths were fuzzed … Exactly two exist. [M]"** and concluded that **no
+> AI, detection, motion, event, configuration or authentication endpoint exists on `:8001`.**
+>
+> 🔴 **The conclusion is withdrawn. A third endpoint — [`/playaudio`](audio-media.md) — is
+> measured**, and `p2pcam`'s dispatch string table names **42 candidate tokens** including
+> `reloadcfg`, `flip`, `alert_light`, `sdformat`, `ptzposition` and `battery_info`.
+>
+> **The measurement was sound; the generalisation was not.** 4826 paths really did return 404 —
+> that is a fact about *the wordlist*. `playaudio`, `buleled`, `ircut_only` and `testdualsensor`
+> are not dictionary words and no wordlist was going to contain them. **The `[M]` label was the
+> worse error**: it attached a measurement's authority to an inference drawn far past it.
+>
+> 🔑 **And the endpoint list was on the device the whole time** — in `/bak/auto_test.sh`, the
+> factory burn-in script, and in `p2pcam`'s own `.rodata`. **When you already hold the firmware,
+> enumerate from the binary, not from SecLists.** 4826 guesses lost to one `cat`.
+
+### Confirmed working — three
 
 | Endpoint | Method | Result |
 |---|---|---|
-| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** |
-| **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). |
+| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** [M] |
+| **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). [M] |
+| **`/playaudio?file=<path>`** | GET | **200, body `OK`**, blocks ~clip length, **plays a WAV out of the camera's speaker.** No auth. 🔑 **The only speaker path that exists** — see [audio-media.md](audio-media.md). [M] |
 
-Everything else in 4826 paths returned 404 — **no AI, detection, motion, event, configuration or
-authentication endpoint exists on `:8001`.** [M]
+### 🟡 Named in the binary, NOT verified — 39 more
+
+Read from the contiguous dispatch string region in `p2pcam` (`/bak/p2pcam.sqfs`), 57.x. **[S]**
+
+```
+view          cfgwnic       iwlist        get_sdc_status  ptzctrl*      fisheye_org
+veattr        reloadcfg     rstsys        whitelight      ircut         wexit
+4gstatus      wifitype      flip          alert_light     alarm         lensdc
+battery_info  cmei          sdformat      startageing     adc           ircut_only
+irctrl        testhard      testiperf     testreset       testredled    testblueled
+stopharding   humiture      ptzposition   tool2voicecfg   getfilemd5    runipc
+getptztype    playaudio*    redinfra      buleled         testdualsensor
+                                                          snapshot*
+```
+
+`*` = confirmed working. Parameter names seen adjacent: `para`, `name`, `mode`, `file`,
+`filepath`, `ssid`, `enable`, `authmode`, `encryptype`.
+
+> ### 🔴 Do not treat this list as an API. It is a list of leads.
+>
+> **`/bak/auto_test.sh` calls `cgi_cmd 'redled?mode=on'` — and `redled` does not exist as a string
+> anywhere in `p2pcam`** (exact-match grep, zero hits, while `buleled`, `redinfra`, `testredled`
+> and `testblueled` all hit). **[S]** So **the vendor's own factory script calls at least one
+> endpoint the firmware does not implement.**
+>
+> Nor is table membership proof: `view`, `flip`, `alarm` and `adc` are generic enough to belong to
+> some other table entirely, and the region demonstrably interleaves parameter names with paths.
+>
+> **Each one needs what `playaudio` got — present in the binary, *and* confirmed by effect.** On
+> this firmware a `200` means parsed, not honoured; here, a name means *present in a string table*,
+> not routed.
+
+⚠️ **Several are interesting well beyond audio and none are probed.** `reloadcfg` bears on whether
+`/bak/hwcfg.ini` edits need a reboot; `flip` on whether the [native image
+flip](imaging-controls.md) can be set without a flash write; `ptzposition` on the
+[absolute-position question](ptz.md). 🔴 **Probe on `icam365-02` only** — several of these names
+(`sdformat`, `rstsys`, `startageing`, `wexit`) are plainly destructive.
 
 ## `/snapshot` is the most useful thing on these cameras
 
@@ -119,7 +172,7 @@ closed/reset, no ambiguous bucket); the other was confirmed by targeted probes. 
 | 554 | `TAS-Tech Streaming Server V100R001` | RTSP, no auth |
 | 3576 | ? | Open on **at least two** units. Silent to everything. Purpose unknown |
 | 6670 | vendor binary protocol | see below |
-| 8001 | `TAS-Tech IPCam` | the two endpoints above |
+| 8001 | `TAS-Tech IPCam` | the endpoints above — ⚠️ **not two**, [retracted 2026-08-09](#-retracted-2026-08-09-the-whole-api-is-two-endpoints) |
 | 20202 | HTTP | [`/setwifi` provisioning](provisioning.md) — **stays open after pairing** |
 
 ⚠️ **This used to read "identical surface except 3576, which only one has. Unexplained. [M]"**

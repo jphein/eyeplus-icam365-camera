@@ -191,7 +191,7 @@ cause looks like an improvement.
 | ✅ **Day/night (IR-cut)** | **Vendor channel only** — `SET_DAYNIGHT`, [measured by the image going monochrome and back](#specifications). ONVIF cannot: the imaging operations do not exist |
 | ✅ **Image flip** | **Native — `/bak/hwcfg.ini` `sensor_position`**, applied in the ISP before encode (RTSP, snapshots, recording, OSD all fixed). Reboot required. [Details](docs/imaging-controls.md#-native-image-flip--the-right-layer-fixes-every-consumer) |
 | ✅ **ISP controls** | `df_set_flip` / `df_isp_daynight` / `df_set_fps` — vendor ISP command table, [from decompiled app + p2pcam strings](docs/imaging-controls.md#control-command-surface-from-the-decompiled-app--p2pcam-strings) |
-| ✅ **Two-way audio** | **Vendor channel only** — `818` + G.711A on channel 5, [confirmed by ear at the device](#specifications). ONVIF has no backchannel at all |
+| ✅ **Two-way audio** | **Two vendor paths, neither of them ONVIF.** `818` + G.711A on channel 5 over P2P, and — far simpler — **`:8001/playaudio?file=<wav>`, one unauthenticated GET**, [both confirmed by ear at the device](docs/audio-media.md). ONVIF has no backchannel at all |
 | ✅ Availability monitoring | HA binary sensor + health sensor |
 | ✅ WiFi persistence | 🔑 **SOLVED — and it was never a save failure.** [The firmware deliberately DELETES the WiFi config](docs/provisioning.md#-solved--the-firmware-deletes-the-wifi-config-on-purpose) — `p2pcam` `remove()`s eleven `/home` paths including both backups — **while the camera is still running**, so the loss is invisible until the next boot. A [fix is deployed and verified on live flash](docs/provisioning.md#-the-fix--survive-the-wipe-rather-than-prevent-it) using a vendor hook that does not exist on stock units, modifying no vendor file. ⚠️ **The instruction that used to sit here — *"every camera needs one supervised app pairing before isolation"* — is withdrawn as premature.** It was derived from a cause that is [retracted to unproven](#-retracted-2026-08-06-icam365-01-was-app-paired-in-2024-with-cloud); the two units differ in **firmware** as well as pairing. If firmware is the real variable the correct instruction is *"run `57.0.8.0`"*, which is far cheaper. **Settle it on one spare before pairing twelve.** |
 | ❌ Position feedback / presets / home | Not implemented. **No way to restore a framing in software.** |
@@ -712,6 +712,7 @@ units, and why this project had to find `:8001` by hand.
 | Microphone | ✅ present, all units — **PCM A-law, 8 kHz, mono, 64 kbit/s**, 40 ms ptime, always on | **[M]** |
 | Speaker hardware | ✅ **present in every unit** (physical inspection), and the firmware runs a **`tSpeaker`** thread | **[M]** |
 | Audio **out** / two-way talk | ✅ **WORKS. [M]** `818 startSpeaking` + raw G.711A on **channel 5**, 8 kHz mono, 40 ms frames with a 16-byte `SFrameInfo` header. Firmware returns status `0` = accepted (refusals return `3`), and **JP confirmed with his ear at the unit that the sound came from the camera.** ❌ Not reachable over ONVIF/RTSP: ten audio-output operations decline, SDP is `recvonly`, and the backchannel `Require` header is **answered `200` and silently ignored** where RFC 2326 mandates `551` | **[M]** |
+| 🔑 Audio **out** — the *easy* path | ✅ **`GET http://<cam>:8001/playaudio?file=/tmp/VOICE/<clip>.wav`** — 200 `OK`, no auth, blocks ~clip length, sound comes out of the camera. Confirmed in the vendor's own factory script, in `p2pcam`'s dispatch table, **and by ear at the unit**. 🔴 **It is the *only* speaker path** — `p2pcam` holds both ALSA devices open and busybox ships no `aplay`. [Full detail](docs/audio-media.md) | **[M]** |
 | Advertised `AudioOutputs` | **`1`** — advertised and unreachable; joins the list of fields that are simply wrong | **[M]** |
 | Audio codec over ONVIF | ❌ unavailable — the audio encoder configuration is an **empty stub** (blank token, blank encoding, zero rates). The SDP is the only source | **[M]** |
 | Microphone mute | **[?]** not tested | |
@@ -1084,7 +1085,7 @@ mtd2 "linux"   1.5 MB      mtd5 "bak"      4.6 MB   -> jffs2, ro, factory backup
 | **80** | `Ginatex-HTTPServer` — ONVIF, plus a dead Hikvision-ISAPI-shaped surface | ❌ none | **[M]** |
 | **554** | `TAS-Tech Streaming Server V100R001` — RTSP | ❌ none | **[M]** |
 | **6670** | 🔴 **unauthenticated debug console** (`tCmdServer`) — see below | ❌ none | **[M]** |
-| **8001** | `TAS-Tech IPCam` — exactly two endpoints, `/snapshot` and `/ptzctrl` | ❌ none | **[M]** |
+| **8001** | `TAS-Tech IPCam` — `/snapshot`, `/ptzctrl` and **[`/playaudio`](docs/audio-media.md)**. ⚠️ **"exactly two endpoints" is [retracted](docs/vendor-api.md#-retracted-2026-08-09-the-whole-api-is-two-endpoints)** — the binary names 42 | ❌ none | **[M]** |
 | **20202** | `/setwifi` provisioning — **stays open after pairing** | ❌ none | **[M]** |
 | 3576 | unknown. Connects, then clean EOF to everything | ❌ none | **[M]** |
 | UDP **32108** | PPCS `LanSearch` | — | **[M]** |
@@ -1249,6 +1250,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 | [docs/root-access.md](docs/root-access.md) | 🔑 **Root shell via SD card** — and what the platform turned out to be |
 | [docs/onvif.md](docs/onvif.md) | ONVIF support matrix, and everything it misreports |
 | [docs/vendor-api.md](docs/vendor-api.md) | `:8001`, the port map, and why nmap lies here |
+| [docs/audio-media.md](docs/audio-media.md) | 🔑 **The speaker, the mic, and `:8001/playaudio`** — the only path to audio out, and why ALSA and the RTSP backchannel are both dead ends |
 | [docs/ptz.md](docs/ptz.md) | PTZ — and why testing it permanently changes the aim |
 | [docs/provisioning.md](docs/provisioning.md) | Local pairing with no cloud account, and the persistence blocker |
 | [docs/ai-and-events.md](docs/ai-and-events.md) | Why there are no motion sensors, and the vendor feature map |
