@@ -1458,6 +1458,35 @@ will otherwise be carried, correctly, into a place where it is false.
 retraction that took a real observation with the artifact. **Over-narrowing destroys information as
 effectively as over-claiming, and it feels like rigour while doing it.**
 
+### 🔴 The scope error that runs the other way: **a systemic property mistaken for a local defect**
+
+Every case above is a claim that was too **broad**. This one was too **narrow**, and it is more
+dangerous, because the fix looks like progress.
+
+**Worked case.** A real host octet was found embedded in an identifier in one source file — a true
+positive, and precisely the vector this repo documents as *surviving an address scrub*. The
+conclusion drawn was *"amend that line."*
+
+**A whole-corpus check showed it was the repo's own convention:** **33 bare-octet occurrences across
+8 files**, used throughout the docs as camera *nicknames*, with the network prefix genuinely scrubbed
+everywhere — and the flagged instance the **least**-used of them.
+
+🔴 **So amending the one line would have left 32 in place while making the repo *look* scrubbed.**
+That is [this repo's documented failure mode](../CLAUDE.md) — *the scrub can succeed and the
+disposal still fail* — and it was proposed by someone citing that same rule elsewhere the same hour.
+
+> 🔑 **A partial fix that reads as complete is worse than no fix, because it retires the question.**
+> No-fix leaves a visible problem; partial-fix leaves an invisible one **plus** the belief that it
+> was handled.
+
+✅ **The test that separates them: before fixing an instance, count the instances.** If the count is
+large and consistent, you have found **a convention, not a defect** — and the decision is a policy
+one, made once on the full inventory, not an edit made where you happened to be looking.
+
+⚠️ **Note this is the same instrument in both roles.** The whole-corpus check found the string *and*
+established that it was conventional. **Two differently-scoped views produced two wrong conclusions;
+one unscoped view corrected both.**
+
 ### ⚠️ Inferring the CAUSE from the SYMPTOM
 
 **When an observation is consistent with two mechanisms, naming the wrong one still gets you a
