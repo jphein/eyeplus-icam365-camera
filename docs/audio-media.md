@@ -73,6 +73,196 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > must assert on *elapsed vs expected duration*, never on the response body — which is the
 > [seventh confirmation](../README.md) of this repo's central rule, and by far the cheapest to
 > reproduce.
+
+> # 🔴 CORRECTED 2026-08-10 (second pass) — read before ANY timing number below
+>
+> **Three inputs that much of the timing analysis below rests on have been refuted or re-sourced.**
+> This block is the single place their status is stated; **where the text below disagrees with this
+> block, this block wins.** *(Stating it once rather than patching fifteen sites is deliberate — the
+> [find-every-consumer rule](#requirement-3-shown-from-both-directions) failed twice on this page
+> when applied by hand.)*
+>
+> | input | status |
+> |---|---|
+> | **`sd = 0.282`** | 🔴 **RETRACTED — inflated by pooling two different clips** (a longer *reply* clip with the shorter *prompt* clip). **Same-clip spread is ≈ 0.060.** **[M]** |
+> | ⚠️ *"…so there was no heavy tail"* | 🔴 **OVER-RETRACTED, corrected below.** One excursion is **within a single clip's own cluster at 16σ** — genuinely unexplained, **1 in 13** |
+> | **the collision hypothesis** | 🔴 **REFUTED as the cause.** The excursion had **403.8 s of idle before it**, and plays that *did* closely follow another (gaps 8.6 / 13.9 / 19.7 s) show **no elevation at all.** **[M]** |
+> | **`g_playaudio_mSem`** | ✅ **Real, and a serialisation mechanism** — but **a mechanism that exists**, *not* the explanation for any variance measured here. |
+> | **failure timing `1.17 s`** | ✅ **SOURCED** — HA-side, on a nonexistent file, through the helper's own call. **Same vantage as the success points.** **[M]** |
+> | **failure timing `1.30 s`** | 🔴 **NOT sourced, and load-bearing.** See the margins section — **the blind-region boundary halves depending on which of these two is used.** |
+> | **the linear fit** | ✅ **RE-DERIVED on 5 distinct lengths, span 2.93 s** — see below |
+>
+> ### 🔴 I over-retracted, and that is its own lesson
+>
+> The pooling retraction was right about `0.282` and **wrong to take the whole observation with it.**
+> Two separate things were conflated:
+>
+> | value | verdict |
+> |---|---|
+> | **5.35 s** | a **different clip** — pooling it inflated the sd. ✅ retraction correct |
+> | **3.51 s** | **same clip**, **16σ against that cluster's own `sd = 0.060`**. Real, unexplained, 1 in 13 |
+>
+> 🔑 **That is [`RE-SCOPE, DON'T BIN`](method.md) — committed by the author one day after writing it
+> into the checklist.** Withdrawing an inference does not withdraw the measurements under it, and
+> **an over-correction destroys information just as effectively as an over-claim; it simply feels
+> like rigour while doing it.**
+>
+> ### ✅ The fit, re-derived — and requirement 3 is now MET
+>
+> **Five distinct clip lengths, span 2.93 s** (previously two lengths over 1.24 s):
+>
+> ```
+> elapsed ≈ 1.036 + 1.731 × d      residuals +0.030 −0.041 −0.027 +0.057 −0.019
+> ```
+>
+> ✅ **Linearity above 2.1 s is now confirmed rather than extrapolated** — the three previously
+> unconstrained points land within ±0.06 s. 🔑 **And it needed no experiment**, only asking the same
+> source a longer question. *That* is the second time telemetry we were already emitting answered a
+> question we were designing a rig for.
+>
+> ⚠️ **The numbers moved every time the span widened** — floor `1.19 → 1.16 → 1.036`, slope
+> `1.57 → 1.605 → 1.731` — **exactly as `2 × noise ÷ span` predicts.** Anything derived from an
+> earlier floor is superseded.
+>
+> ✅ **So `b ≈ 1.7` survives on clean, span-3× data**, which closes off the measurement explanation:
+> the unphysical-looking factor is **real and needs a physical account.** [The ear
+> test](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap) is the
+> decisive experiment.
+>
+> ✅ **Confirmed a second way, and this one is decisive — by counterexample, not by immunity.**
+> The suspicion was that the far cluster's elapsed values might have been inflated by
+> row-misalignment. **Two of those plays follow a *different, longer* clip and still carry their own
+> elapsed:** they read **4.61** and **4.46** where a one-row lag would have shown the preceding
+> plays' **7.15** and **7.58**. **[M]** So the slope is **not** inflated by construction.
+>
+> ⚠️ **An earlier draft justified this as "those plays were self-preceded" — that is false**, and it
+> was also the *weaker* argument. 🔑 **Immunity-by-coincidence never tests the thing it exempts:**
+> if the preceding clip always matched, misalignment would be undetectable rather than disproved,
+> and the claim dies the moment anyone finds a counterexample. **The counterexamples are the
+> evidence.** *(The error was mine: four sampled rows were self-preceded and I stated it as a
+> property of the cluster.)*
+>
+> 🔑 **The method is worth stealing: rather than fighting the one-row lag, exploit it.** If a row
+> shows its predecessor's values, then **every play reports what came before it, for free** — which
+> turns the defect into the instrument that checks it.
+>
+> ⚠️ **Two cautions on that dataset.** Per-row assignment is **approximate where consecutive plays
+> share an identical elapsed value**, so the clusters are solid but individual early rows should not
+> be quoted. And a second derivation from two same-clip families gives **slope 1.70, floor 1.09** —
+> reassuringly close to `1.731 / 1.036`. ⚠️ **Whether that is independent confirmation depends on a
+> provenance nobody has stated:** if both readings come from the same history rows it is
+> [subset stability, not replication](method.md) — the fifth gate; if the second was timed
+> device-side it is a genuinely independent vantage, and a materially stronger claim. **The method
+> as described reads as history analysis, so it is recorded here as corroboration rather than
+> replication — deliberately the weaker reading until asked.**
+>
+> 🔑 **Note what nearly happened: a gate-5 flag was itself about to rest on an unchecked provenance
+> assumption.** *"Same vantage or not"* is the question this page has now got wrong four times, and
+> **applying a gate is not exempt from the gate.**
+>
+> ### ⚠️ The row-alignment trap — real in general, ABSENT on this path
+>
+> In Home Assistant's history API a completion write can be attribute-only and therefore invisible,
+> making a naively-read `elapsed` belong to the **previous** play. **[M]** — and it did affect a
+> different call path.
+>
+> ✅ **It does not affect the rows this fit came from**, checked directly: at **three** separate
+> duration changes the elapsed value tracked **its own row**, where an offset would have shown the
+> preceding row's figure. **[M]**
+>
+> 🔑 **Scope it rather than generalise it in either direction.** *"The trap is real and absent here"*
+> is the whole statement; **"it's refuted" and "it invalidates everything" are both wrong**, and the
+> difference is one query against the actual rows.
+>
+> ### 🔴 Margins — and the caveat is HERE, not in a later section, on purpose
+>
+> On `1.036 + 1.731 × d` with `sd = 0.060`. 🔴 **Every number in this table moves with the failure
+> figure, and one of the two candidates is unsourced:**
+>
+> ### ⚠️ First — this band describes ONE failure mode, not failure in general
+>
+> There are at least two, and **they are caught by different mechanisms:**
+>
+> | failure | timing | caught by |
+> |---|---|---|
+> | **camera unreachable / connection refused** | **no elapsed at all** — it aborts before the play | the **error path**, cleanly and with no threshold |
+> | **`playaudio` on a missing file** — the CGI runs, nothing decodes | elapsed ≈ **1.17 s** | the **timing discriminator** |
+>
+> 🔑 **So the timing check has a narrower job than it first appears: it detects
+> *parsed-but-not-decoded*, and nothing else.** Everything that fails before the CGI responds is
+> already caught for free.
+>
+> ✅ **Which is mildly reassuring about the thin ack margin below — it only ever affected this one
+> failure mode**, and the loudest failures never touch it. **[M]** *(30 h of history contains exactly
+> two recorded failures and both are the connection kind — so the ceiling is **not** obtainable from
+> existing telemetry, and still needs one deliberate failed play.)*
+>
+> 🔑 **The publishable artifact here is a SENSITIVITY TABLE, not a verdict.** The ack's verifiability
+> is undetermined pending one measurement, and this is precisely how it depends on it:
+>
+> | failure ceiling | blind region | ack margin | in σ | ack verifiable? |
+> |---|---|---|---|---|
+> | **1.17 s** ✅ **sourced** | 77 ms | **+0.160** | **+2.7** | ✅ usable |
+> | 1.25 s | 124 ms | +0.080 | +1.3 | ⚠️ marginal |
+> | **1.30 s** 🔴 **unsourced** | 153 ms | +0.030 | +0.5 | ⚠️ marginal |
+> | 1.40 s | 210 ms | −0.070 | −1.2 | 🔴 blind |
+>
+> ✅ **At the *confirmed* value the ack is comfortably usable. Only the unsourced value threatens it.**
+> 🔑 **Stating it this way makes the open question worth closing** — the ceiling stops being an
+> academic gap and becomes the thing that decides whether the most-played clip is verifiable at all.
+>
+> | longer clips, across the whole plausible ceiling range | margin |
+> |---|---|
+> | prompt 0.864 s | ≈ +1.2 s — **20σ** |
+> | reply 2.508 s | ≈ +4.1 s — **68σ** |
+>
+> ✅ **The speech path was never in question and still isn't.** **The entire sensitivity is confined
+> to the ack chime.**
+>
+> ### ⚠️ Two claims that are easy to merge — and only one of them is fixable
+>
+> | question | answer | implication |
+> |---|---|---|
+> | Is the ack **inside** the blind region? | ❌ **No** — 170 ms exceeds every boundary above except the 1.40 s case | *structural* — no clip length would help |
+> | Is its margin **enough to discriminate**? | ⚠️ **Not at 0.5σ.** Comfortable at 2.7σ | **noise — fixable** |
+>
+> 🔑 **Because it is the second, a longer ack chime fixes it outright** — and an earlier draft
+> asserting it was *"inside the blind region"* **hid that option by making it look structural.**
+>
+> | ack length | elapsed | margin vs the *unsourced* 1.30 | extra port-hold |
+> |---|---|---|---|
+> | 0.17 s | 1.33 | +0.03 = 0.5σ | — |
+> | **0.30 s** | 1.56 | **+0.26 = 4.3σ** | **+0.23 s** |
+> | 0.40 s | 1.73 | +0.43 = 7.1σ | +0.40 s |
+>
+> ⚠️ **Recorded as a TRADE, not a recommendation.** A 0.30 s chime is comfortable even against the
+> unsourced ceiling — **so it settles the question without waiting for the ceiling to be sourced** —
+> but the cost lands exactly where this system is already tight: **port-hold is what the
+> ack/prompt serialisation depends on.** That makes it a transport decision, not a documentation one.
+>
+> ### 🔑 A range is TWO numbers with TWO provenances — and it presents as one fact
+>
+> `1.17–1.30` was carried through this page, and through several people's analyses, **as a single
+> input.** It is not: **one endpoint is measured and the other has never been sourced**, and the
+> table above shows the conclusion flipping between them.
+>
+> ⚠️ **A range hides its own provenance.** It looks like one quantity with an honest uncertainty
+> attached; it can equally be **one measurement plus one recollection**, and nothing in the notation
+> distinguishes those. **Ask which end was measured** — and if the answer is "one of them", write
+> the sourced value and mark the other separately rather than printing a band.
+>
+> 🔑 **This is a distinct trap from the others on this page** — cross-vantage, mixed populations,
+> mixed clips — but the same family: **a composite presented as an atom.**
+>
+> 🔑 **What holds under either figure: the ack margin roughly HALVED when the span widened**
+> (2.3σ → 0.5σ, or 4.4σ → 2.7σ). So the earlier *"the blind region costs nothing operationally"*
+> rider is dead either way. ⚠️ **It was an artifact of a floor derived from too narrow a span — and
+> it was reassuring in exactly the direction that would have let us skip the work.** A comforting
+> conclusion resting on an under-determined parameter is not a conclusion.
+>
+> ✅ **What survives all of this unchanged:** the failure path does not scale with clip length and a
+> success does; **`200` never means "played"**; and **timing must be observed, not predicted.** The
+> refutations move the numbers, not the instruction.
 >
 > ### 🔴 UPDATED 2026-08-10 — a second clip length exists, and the answer is **both**
 >
@@ -236,6 +426,12 @@ too** and answers the same request from off-box, unauthenticated — that is how
 >
 > ### ⚠️ The variance has a DIRECTION, and it flips the sign of "safe" per consumer
 >
+> 🔴 **Retracted in part 2026-08-10:** most of the apparent spread was [clip-mixing, not
+> variance](#-corrected-2026-08-10-second-pass--read-before-any-timing-number-below), so *"the
+> distribution is heavy-tailed"* does **not** stand. **What remains is one real, unexplained long
+> play (≈1 in 13)** — and it is still *upward*. The reasoning below therefore holds for the
+> excursion that survives, on a much smaller base of evidence than it was written for.
+>
 > Every observed excursion is **upward** — the device holds the port *longer* than typical, never
 > shorter. **[M]** That is not neutral:
 >
@@ -257,7 +453,20 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > is not *"safe if the model is right"*; it is unsafe regardless, **because the tail is what kills
 > it and the tail is exactly what a mean discards.** Key on **observed completion**.
 
-> ### 💡 A hypothesis with both statistical and binary support: **the tail may BE the overlap**
+> ### ❌ REFUTED 2026-08-10 — the hypothesis below is kept as a worked example, not as a claim
+>
+> 🔴 **The excursion was NOT a collision.** It had **403.8 s of idle before it**, and the plays that
+> genuinely followed another closely showed **no elevation.** **[M]** The hypothesis is preserved
+> because **it was well-constructed and still wrong**, which is worth more than deleting it: it had
+> a statistical pattern, a firmware mechanism, and a testable prediction — **and the test refuted
+> it in one query, on data already held.**
+>
+> 🔑 **That is the argument for making a hypothesis predict something.** A story that explains the
+> observations but forecasts nothing cannot be killed, and would still be in this document.
+> ⚠️ **The semaphore remains real** — a serialisation mechanism that exists. It is **not** the
+> explanation for any variance measured here.
+>
+> ### 💡 The hypothesis as it stood: **the tail may BE the overlap**
 >
 > **[I]** If a second `playaudio` **blocks** while the device is held — rather than failing — then
 > the second call's elapsed time absorbs the remainder of the first hold. That single mechanism
