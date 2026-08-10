@@ -1368,9 +1368,77 @@ blocks of 80, so **256 bytes are fetched instead of 5120.**
 raw `cat` is byte-exact for NULs. The claim reached a write-up with supporting arithmetic before
 a second party failed to reproduce it.
 
+## Pre-flight for any measurement claim
+
+Questions to answer **before a number becomes a fact**. Each was learned by producing the
+corresponding artifact — all in one day, on one subsystem, by three people **who each caught it in
+someone else and not in themselves.** That is why this is a checklist and not a caution:
+**remembering demonstrably did not work.**
+
+### Is the measurement valid?
+
+1. **ONE VANTAGE.** Were all the numbers taken through the same client, path and code route?
+   Combining an on-device measurement with one taken across the network is not a comparison.
+   *(Face: a "fixed overhead" derived from a loopback total and a LAN total, then reported as
+   corroboration — "earlier data agrees".)*
+
+2. **THE FAILURE CASE, IN THE SAME SERIES.** A margin between a success measured one way and a
+   failure measured another is not a margin. *(Face: a success/failure comparison that was quietly
+   cross-vantage — one level below the fit that had already been withdrawn for exactly that.)*
+
+3. **ADEQUATE SPAN.** Slope error goes as `2 × noise ÷ span`. Replication tightens the **noise**;
+   only span constrains the **shape**. **Replication is not span**, and neither licenses
+   extrapolation past the measured range. *(Face: a two-point fit 0.286 s apart whose slope was
+   anywhere in `[1.01, 1.71]`, and which missed the far cluster by five times the noise.)*
+
+4. **ONE VARIABLE.** If several things changed, a passing result attributes to none of them.
+   *(Face: three simultaneous changes, the system started working, and the obvious cause was the
+   wrong one — isolating it took deliberately rebuilding the broken configuration.)*
+
+5. **AGREEMENT IS NOT REPLICATION.** Several analyses of *the same data* agreeing is **subset
+   stability** — worth something, but not confirmation. Independent replication means new
+   measurements. *(Face: three fits over overlapping data, reported as "three fits, one slope,
+   therefore robust".)*
+
+### Is the claim stated honestly?
+
+* **NAME THE AXIS A HEDGE COVERS.** A caution on the wrong axis reads exactly like diligence and
+  buys false confidence. *"Only three samples"* guards the **statistical** axis and says nothing
+  about a **systematic** one — and more samples will never touch a systematic error.
+
+* **SIGN THE ERROR.** *"This estimate is unreliable"* is half a warning. The useful half is **which
+  way it fails and what it would talk you into.** An artifact arguing for caution costs far less
+  than one arguing for confidence, and they are equally "uncertain." *(Face: a warning about
+  direction that itself had the direction backwards, caught in review before it was committed.)*
+
+* **RIGHT-BY-ACCIDENT IS NOT RIGHT.** A number reached by a method you would reject is not evidence;
+  it is a coincidence you have not noticed yet. **Record the method, not just the value** — the two
+  come apart only when a third measurement arrives.
+
+* **RE-SCOPE, DON'T BIN.** When an inference is withdrawn, **the measurement under it usually
+  survives.** Over-correction that destroys data is not the opposite of over-claiming — it is the
+  same information loss from the other side. *(Face: a data point discarded along with the wrong
+  reading of it, which turned out to be the only same-vantage pair available.)*
+
+* **`unknown` IS A TYPE, NOT A WORKAROUND.** If an instrument has a blind region, a boolean was
+  always the wrong shape. Naming the region **ends** the work; leaving it boolean turns a known
+  limitation into a bug nobody can close, because someone will keep trying to tune a threshold into
+  a range where no threshold exists.
+
+> 🔑 **Deliberately NOT on this list: "prefer data you took yourself."** It was considered and
+> rejected — it would have discouraged exactly the pooling that produced the best fit available.
+> **The problem was never using someone else's numbers. It was not asking where they came from**,
+> which gate 1 already covers.
+
+> ✅ **And the reason to run these even when you are confident:** *cheap checks find things they
+> were not looking for.* A scan for one leak found a different, real one; a request to verify a
+> teammate's arithmetic exposed an error in the requester's own. **Most of a check's value is not in
+> confirming the suspicion that prompted it.**
+
 ## See also
 
 * [security.md](security.md) — what the write-probe did to a camera
 * [provisioning.md](provisioning.md) — the `200`-means-parsed rule at the HTTP layer
 * [ai-and-events.md](ai-and-events.md) — `DrwAck`, and "an established session is not an
   authorised session"
+* [audio-media.md](audio-media.md) — the timing work these gates were learned on
