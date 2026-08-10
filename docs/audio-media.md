@@ -380,11 +380,16 @@ applets you will absolutely reach for.**
 
 | Absent | Present |
 |---|---|
-| 🔴 **`stat`, `wc`, `pidof`, `cut`** | `ls`, `awk`, `md5sum`, `find`, `sed`, `grep`, `head`, `tail`, `sort`, `tr`, `dd`, `df`, `date`, `touch`, `mkdir`, `telnetd` |
+| 🔴 **`stat`, `wc`, `cut`, `pidof`, `timeout`, `diff`, `setsid`, `nohup`, `dirname`, `basename`** | `ls`, `awk`, `md5sum`, `find`, `sed`, `grep`, `head`, `tail`, `sort`, `tr`, `dd`, `df`, `date`, `touch`, `mkdir`, `xargs`, `seq`, `which`, `lsof`, `top`, `free`, `telnetd` |
 
-✅ **Measured on the live unit and independently corroborated against the archived dump — all 20
-checks agree, on two different units.** **[M]/[S]** So this is a firmware-family property, not a
+✅ **Every entry above verified against the archived applet list, and the absences also observed on
+the live unit — two units, agreeing.** **[M]/[S]** So this is a firmware-family property, not a
 per-unit quirk.
+
+⚠️ **`dirname` and `basename` are both gone**, which is worse than it looks: they are the two
+applets a shell script reaches for when handling *paths*, which is exactly what an upload/staging
+script does. And `timeout` being absent means **there is no easy way to bound a hung command
+on-device** — the wrapper has to live on the calling side.
 
 > ### ⚠️ `stat` is a trap with teeth, and it is the same trap as the mixer one
 >

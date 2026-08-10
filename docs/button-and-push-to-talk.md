@@ -42,12 +42,33 @@ Two sources, two units, same pin. **That is the strongest evidence class this re
 worth noting *what* it corroborates, which is not only "the button is on 6" but **"the firmware is
 told the button is on 6."** See the safety section immediately below.
 
+> ### 🔑 A measurement limit worth internalising: **reading a GPIO cannot tell you a button exists**
+>
+> Both `BoardReset` (6) and `CallKey` (17) **idle HIGH**. So a read returns `1` in *both* of these
+> cases, and they are indistinguishable: **[M]**
+>
+> | | reads `1` |
+> |---|---|
+> | a button is wired, and is not being pressed | ✅ |
+> | **nothing is wired at all, and the line floats high** | ✅ |
+>
+> 🔴 **Only a press discriminates.** No amount of polling an idle pin will ever tell you whether
+> there is a button on the other end of it — the two hypotheses predict identical observations, so
+> the measurement has no power to separate them.
+>
+> ⚠️ **And the corollary that catches people:** *"I watched the pin and nothing happened"* is
+> therefore **not** evidence that the button is absent. It is equally consistent with *nobody
+> pressed it*. A discovery run that observes no transition has **not** produced a negative result —
+> it has produced **no result**. Record it that way. (This is the same shape as the absence claims
+> elsewhere in this repo: the evidence is *"I looked and didn't see it"*, which describes the
+> observation, not the device.)
+
 ### Other pins on the same board, for context **[S]**
 
 | Function | GPIO | Note |
 |---|---|---|
 | `BoardReset` | **6** | the reset button — 🔴 see the hazard below |
-| **`CallKey`** | **17** | 🔑 a *call button* concept — shares the pin with `SmokeAlarm` |
+| **`CallKey`** | **17** | 🔑 a *call button* concept — shares the pin with `SmokeAlarm`. Reads fine (idle `1`), and `one_key_call.wav` is compiled into the live unit's own binary |
 | `SpeakerCtrl` | 64 | amp enable — **[I]** likely part of `playaudio`'s ~2.4 s startup overhead |
 | `WhiteLight` / `ALarmLight` | 12 / 10 | |
 | `IrCtrl` / `IrCut1B` / `IrCut2B` | 77 / 80 / 79 | |
@@ -81,6 +102,7 @@ it.** It is recorded here in full because the decision above rests on it.
 | ✅ **[M]** | **Three short presses produced no reboot and no factory reset.** |
 | 🔴 **[S]** | `p2pcam` **parses the reset pin** — `parseHardWareCap`, logging `GPIO: RedLed[%d], BlueLed[%d], BoardReset[%d] ptzSupport[%d]...` |
 | 🔴 **[S]** | `p2pcam` contains **`Reset Button Pressed %d!`** — sitting in the **`statusCtrl`** string group, immediately beside `wifi mode Button Pressed %d!`, `BatteryDetect`, `BatterystatusCtrl`, `lightmodechange`, `setLaserLight` and the `/dev/gio` initialisation |
+| ✅ **[S] ON THE LIVE UNIT** | **The same string is present in the live camera's own `p2pcam` binary**, in the same runtime group — not only in the archived dump. **Two units, and the claim no longer rests on the archive.** |
 | **[I]** | That grouping is **the shape of a periodic runtime poller**, not a boot-time check |
 | **[?]** | **The press duration that arms a factory reset — if any — is UNKNOWN.** No threshold appears as a string; it would be a numeric constant |
 
@@ -175,7 +197,7 @@ button, the watcher and the webhook.**
 | # | Question | Status |
 |---|---|---|
 | 1 | Does a multi-second HOLD on GPIO 6 arm a factory reset? | 🔵 **Not being answered — sidestepped by the tap-only design.** Remains **[I]** plausible and **untested**; see the safety section before reintroducing a hold |
-| 2 | Use **`CallKey` (GPIO 17)** instead? | 🔵 **Not pursued** — the pin exists in the board config but **needs a physically soldered button**, so it is hardware work, not a config change. Kept as the alternative if the reset pin ever becomes unusable |
+| 2 | Use **`CallKey` (GPIO 17)** instead? | 🟡 **Open, and better-supported than expected** — `gio -g 17` reads fine (idle `1`) on the live unit, and **`one_key_call.wav` is compiled into that unit's own `p2pcam`**, so the call-button concept is in *this* firmware, not just the archive. ⚠️ But see the measurement limit below: **reading cannot tell whether a button is wired to it.** If one is, this removes the factory-reset risk class entirely |
 | 6 | Recording starts on press or release? | ✅ **Press edge**; the turn ends on the **pipeline's own silence detection**, not on release |
 | 3 | Watcher: poll interval, debounce, and what it costs on a 64 MB device | **[?]** |
 | 4 | Watcher: how it survives reboot — 🔴 **`/tmp` is a tmpfs and the boot-hook surface is [installed, not stock](audio-media.md)** | **[?]** |

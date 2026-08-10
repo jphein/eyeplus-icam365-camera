@@ -286,6 +286,66 @@ why three cameras across two product families report a byte-identical UID. **Eve
 these devices offer is a shared constant** — serial, `HwAddress`, `HardwareId`, and now the UID.
 Identity comes from the DHCP reservation or `fleet.yaml`, full stop.
 
+## 🔴 A filename in `/tmp` can flash the camera — and the check runs on the CRASH path
+
+**`/bak/start.sh` supervises the vendor app like this** — read off the device, verbatim: **[S]**
+
+```sh
+cd /tmp                                          # ← the subshell's cwd
+(
+/p2pcam/p2pcam                                   # blocking, runs in the FOREGROUND
+echo -e '[data]\ntime = '`date +%s` > /home/reboot.time
+umount /p2pcam
+if [ -f /tmp/firmware.bin ]; then
+	mount -o rw,remount /bak
+    sdc_tool -d $BOARD_ID /tmp/firmware.bin      # ← FLASH
+    sync
+else
+    echo "Crashed ? dump log..."                 # ← the vendor's own label
+```
+
+🔑 **Read the `else` branch. The firmware-flash check *is* the crash handler.** The vendor wrote
+this expecting `p2pcam` to exit for exactly two reasons — an upgrade or a crash — so the `if` asks
+*"was this an upgrade?"* and the `else` concludes *"then it crashed."*
+
+> ### ⚠️ This is a latent trigger on a ROUTINE path, not a dormant one on an exceptional path
+>
+> The existing rule — [never create a file named `firmware.bin`](root-access.md) — reads like a
+> warning about *deliberate upgrade procedures*. **It is much stronger than that.** The check sits
+> on the **normal supervision path**, so it runs **whenever `p2pcam` exits for any reason**: a
+> crash, a kill, a restart attempt, a reboot. 🔴 **A stray file does not need to be created during
+> an upgrade. It only has to exist at the moment the vendor app happens to exit.**
+>
+> **So the population who needs to care is not "people flashing firmware" — it is *anyone writing
+> anything into `/tmp`*.** And `/tmp` is the obvious scratch directory on a device whose only
+> writable space is a 384 K flash partition and a tmpfs. It is also where [TTS clips are now
+> staged](audio-media.md).
+>
+> ⚠️ **Note the `cd /tmp` above.** The supervising subshell's working directory *is* `/tmp`, so
+> anything written by a relative path from that context lands exactly where the trigger lives —
+> **without anyone having chosen the directory either.**
+
+### The trigger filenames, verified
+
+| Path | |
+|---|---|
+| `/home/firmware.bin` | checked at boot **[S]** |
+| `/mnt/firmware.bin` | checked at boot **[S]** |
+| 🔴 **`/tmp/firmware.bin`** | **checked on every `p2pcam` exit** — the one that matters **[S]** |
+
+✅ **`ota.bin` is NOT a trigger** — checked; `start.sh` matches `firmware.bin` only. **[S]**
+
+⚠️ **But `httpclt get2` writes its download to `ota.bin`** (per its own usage text), **which is the
+real hazard shape: the tool chooses the output filename, you don't.** A two-character slip between
+`get` and `get2` silently produces a file you did not name, in a directory you may not have picked.
+🔑 **The danger is not that `ota.bin` flashes anything — it doesn't. It is that "I know what files I
+created" stops being true.**
+
+**Mitigation that actually matches the threat:** any tooling that writes to these cameras should
+**refuse firmware-shaped filenames outright** rather than merely avoiding them, and should write to
+a dedicated subdirectory (`/tmp/<app>/…`) instead of `/tmp` itself. That is a guard against a
+filename collision, which is the failure mode here — not against a mistake of intent.
+
 ## What actually protects these
 
 ~~**The camera VLAN's isolation, and the default-deny to WAN.** That is the whole control set.~~
