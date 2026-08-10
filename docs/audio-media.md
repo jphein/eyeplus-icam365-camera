@@ -74,10 +74,33 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > [seventh confirmation](../README.md) of this repo's central rule, and by far the cheapest to
 > reproduce.
 >
-> ⚠️ **One caveat on the overhead figure, so nobody builds a brittle check on it.** The real clip
-> took **4.51 s for 2.088 s of audio — a 2.42 s gap, or 2.16×.** That is **one data point**, and it
-> cannot separate *fixed* overhead (amp enable + decoder spin-up, which would stay ~2.4 s on a 10 s
-> clip) from *proportional* overhead (which would make it ~22 s).
+> ### 🔴 UPDATED 2026-08-10 — a second clip length exists, and the answer is **both**
+>
+> A 0.170 s clip was measured at **1.43 s** (three samples: 1.43/1.43/1.44). Against the earlier
+> 2.088 s → 4.51 s, the two **single-clip "fixed overhead" figures contradict each other**:
+>
+> | clip | total | implied *fixed* overhead |
+> |---|---|---|
+> | 0.170 s | 1.43 s | **1.26 s** |
+> | 2.088 s | 4.51 s | **2.42 s** |
+>
+> They differ by **1.16 s**, so the overhead is **not** purely fixed — and it is not purely
+> proportional either. Two-point fit: **`total ≈ 1.16 + 1.61 × duration`**. **[I]**
+>
+> 🔴 **So the success floor is ~1.16 s, not 1.43 s.** The 1.43 s figure is the floor *plus* 0.17 s of
+> clip. Anything that treats a measured total from one clip length as "the fixed overhead" is
+> **reading a point off a line and calling it the intercept.**
+>
+> ⚠️ **Two caveats, both load-bearing:**
+> 1. **The two points may not be commensurable** — if one was measured on-device and the other
+>    off-box over HTTP, the fixed terms differ and the slope is meaningless. **Check how each was
+>    taken before trusting it.**
+> 2. **`b ≈ 1.61` is unexplained.** Playback at 1.6× realtime is not obviously physical; it could be
+>    per-sample overhead, or a duration computed on the wrong sample format. **Treat the slope as
+>    suspicious.** The robust claim is only the contradiction: **no single-clip overhead figure is
+>    safe.**
+>
+> ✅ **One clip at ~6 s settles it.** Still the cheapest open measurement here.
 >
 > ### 🔴 CORRECTED 2026-08-10 — the asymmetry is real, and it implies a **floor**, not a ratio
 >
@@ -113,6 +136,30 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > ⚠️ **Honest limit, recorded rather than smoothed:** for clips under ~1 s the signal **cannot
 > discriminate at all** under the proportional overhead model — a real play would land near the
 > floor and read as failed. **The fix for a short clip is a longer clip, not a lower floor.**
+>
+> ### 🔴 UPDATED with the second data point — the bands **overlap**, and no floor fixes that
+>
+> With `total ≈ 1.16 + 1.61 × duration` (see above), the **success floor is ~1.16 s** and the
+> **failure band is 1.17–1.30 s.** They cross at **≈ 0.089 s**:
+>
+> | clip | predicted success | margin over the failure ceiling |
+> |---|---|---|
+> | 0.05 s | 1.24 s | 🔴 **−0.06 s — a success finishes FASTER than a failure** |
+> | 0.17 s | 1.43 s | **+0.13 s** — *equal to the failure band's own spread* |
+> | 0.5 s | 1.96 s | +0.66 s |
+> | 1.0 s | 2.76 s | +1.46 s |
+>
+> 🔑 **Below ~90 ms no threshold exists that could work**, and just above it the margin equals the
+> noise. **This is not a threshold needing tuning — it is a region where the instrument has no
+> resolution.** More failure samples cannot rescue a clip that is too short; only a longer clip can.
+>
+> ✅ **So the rule has two parts:** a **duration-dependent** threshold, **and a minimum clip length
+> below which the verifier returns `unknown` by construction.**
+>
+> ⚠️ **And the trap that makes this worth a section:** short **ack / chime / beep** clips are exactly
+> the ones a system plays most often and most wants to verify — **and exactly the ones this check
+> can never verify.** A verifier that reports `false` there sends someone to debug a working
+> speaker.
 >
 > ### 🔑 The question is not "is this number right" — it is **"does this consumer need a lower bound or a total?"**
 >
@@ -393,6 +440,16 @@ applets you will absolutely reach for.**
 ✅ **Every entry above verified against the archived applet list, and the absences also observed on
 the live unit — two units, agreeing.** **[M]/[S]** So this is a firmware-family property, not a
 per-unit quirk.
+
+> 🔴 **`which` LIES here, and that is why this list took ten separate discoveries.** The applets are
+> **dangling symlinks into busybox**, and `which` reports success for a symlink that resolves to
+> nothing. **[M]** So each missing applet was found the same way — by running it and reading a
+> failure — instead of once, by listing them.
+>
+> 🔑 **Check `busybox --list`, never `which`, and never POSIX.** This is the same *verify the
+> instrument* failure as [`amixer` reporting no mixer controls](#-why-bare-amixer-said-there-were-none--a-tool-failure-not-a-device-fact)
+> — a tool answering confidently about something it cannot actually see. More toolchain traps of
+> this class are collected in `dev/README.md`.
 
 ⚠️ **`dirname` and `basename` are both gone**, which is worse than it looks: they are the two
 applets a shell script reaches for when handling *paths*, which is exactly what an upload/staging

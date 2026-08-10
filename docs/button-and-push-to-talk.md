@@ -251,6 +251,67 @@ that the hold remains untested, and why this page says **decision**, not *findin
 
 ---
 
+## 🔴 Three load-bearing defects in this pipeline
+
+This repo's signature hazard — [a defect can be the load-bearing member](../README.md) — shows up
+three more times here. All measured on the lab unit, 2026-08-10.
+
+### 1. The beep/prompt overlap is prevented by a LATENCY that reads as pure waste
+
+`playaudio` holds the **exclusive** ALSA device well past the clip: a **0.170 s** beep occupies it
+for **1.43 s** (three samples: 1.43 / 1.43 / 1.44). **[M]** The press-beep therefore releases the
+device at ~1.43 s, and the spoken prompt cannot fire until capture is confirmed live — **~2 s**
+(RTSP dial + first frame). **[M]**
+
+✅ **So the two never collide — but only by construction, and the construction was added for an
+unrelated reason** (sequencing to avoid clipping the first word).
+
+> 🔴 **The hazard: a pre-warmed `ffmpeg` is the obvious push-to-talk latency win, and it eats the
+> margin.** Whoever implements it will be *reducing latency* — a virtue — **with no reason to think
+> about an ack clip at all.** The failure is two concurrent `playaudio` calls on a no-queue
+> exclusive device, presenting as **intermittently missing prompts**: nondeterministic, no error,
+> and nearly impossible to attribute to a latency improvement made somewhere else.
+>
+> ✅ **Guard it where the person who breaks it will be standing.** A comment on the sequencing code
+> is the wrong place — put an **import-time assertion** on the margin, and a warning **at the
+> `ffmpeg` warm-up site**. Same treatment as the `CLIP_ATTENUATION` ↔ `ABSOLUTE_MAX_GAIN` coupling:
+> **two values that read as unrelated, where changing the innocent one arms the dangerous one.**
+
+### 2. A blocking side-effect contaminated the measurement it was meant to be independent of
+
+Button `duration_ms` is measured press → release. The ack beep fired on the **press** edge through a
+**synchronous** shell-out, so the poll loop could not observe the release edge until the beep
+returned — **`duration_ms` measured the beep**, reporting a suspiciously round ~2000 ms for every
+press regardless of gesture, and the guard then correctly rejected every real tap. **[M]** (Fixed:
+double-fork, non-blocking.)
+
+Two lessons outlast the fix:
+
+* 🔑 **"Decoupled" has to include *time*, not just ordering.** The publish had *already* been moved
+  to the release edge specifically to decouple the ack from the measurement — and a **blocking** ack
+  is not decoupled at all. Ordering was right; occupancy was the problem.
+* 🔴 **A wrong explanation that fits is stickier than an unexplained observation, because it stops
+  the search.** The synthetic tests reported ~2000 ms no matter how long the synthetic press was —
+  and that was explained away as *"the stub is slow."* **An anomaly with a plausible story attached
+  gets filed instead of investigated.** Treat "that's probably just X" as a prompt to check X.
+
+### 3. A verifier that cannot say `unknown` invents certainty — in whichever direction it defaults
+
+The play-verification signal floors at **2.0 s**, derived from the **failure** band (1.17–1.30 s).
+But a **successful** play costs [~1.16 s + ~1.6× the clip](audio-media.md#-updated-2026-08-10--a-second-clip-length-exists-and-the-answer-is-both).
+So a short chime playing **correctly** reports as **not played**. **[M]**
+
+🔴 **And it is worse than a mis-set threshold: for clips under ~90 ms the success and failure bands
+overlap**, so no threshold can separate them. At the 0.17 s ack clip the margin is **+0.13 s —
+exactly the failure band's own spread.** ✅ **The right answer there is `unknown`, permanently** —
+not after more samples. [Full arithmetic in audio-media.md](audio-media.md#-updated-with-the-second-data-point--the-bands-overlap-and-no-floor-fixes-that).
+
+> 🔑 **The generalisation, and it is the inverse of the more familiar bug.** A permissive check
+> returns the *safe* answer when uninformed; this one returns the *pessimistic* answer. **Both are a
+> check manufacturing certainty it does not have.** A false *"never played"* on healthy hardware
+> sends someone to debug a working speaker — which costs as much as a false pass, and is harder to
+> stop believing.
+
 ## See also
 
 * [audio-media.md](audio-media.md) — the speaker, the mic, `playaudio`, volume, and the staging transport
