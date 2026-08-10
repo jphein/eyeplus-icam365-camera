@@ -121,6 +121,36 @@ static void on_sig(int s) { (void)s; running = 0; }
 /* sleep() returns EARLY when a signal lands, and SIGCHLD lands constantly here
  * because of popen/system. A bare sleep(2) between reconnects therefore provided
  * no backoff at all. Loop to the deadline instead. */
+/* Monotonic-ish milliseconds, for measuring a press. CLOCK_MONOTONIC so a clock
+ * step (this camera's clock does jump — it corrected by ~9 h in one observed case)
+ * cannot produce a negative or absurd press duration and thereby defeat the tap
+ * guard that depends on it. */
+static long now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+/* Is the vendor app alive? If p2pcam is dead, NEITHER capture nor playback works
+ * — it owns both ALSA PCM devices. So this is the one liveness fact the agent can
+ * actually establish locally, and it is what `capture` should report.
+ *
+ * ⚠️ The first version published a hardcoded "yes" at connect. That is an
+ *    UNVERIFIED ASSERTION dressed as a sensor: a binary_sensor called "Capture
+ *    alive" that is structurally incapable of saying "no" is worse than no sensor,
+ *    because someone will one day use it to rule capture out. */
+static int p2pcam_alive(void)
+{
+    FILE *f = popen("ps 2>/dev/null | grep -c '[p]2pcam'", "r");
+    if (!f)
+        return -1;
+    char line[32] = {0};
+    if (!fgets(line, sizeof line, f)) { pclose(f); return -1; }
+    pclose(f);
+    return atoi(line) > 0;
+}
+
 static void sleep_s(int secs)
 {
     time_t end = time(NULL) + secs;
@@ -422,11 +452,12 @@ int main(int argc, char **argv)
         int g0 = gain_read();
         if (g0 >= 0) { char v[16]; snprintf(v, sizeof v, "%d", g0);
                        mqtt_publish(fd, T_GAIN, v, 1, 1); }
-        mqtt_publish(fd, T_CAP, "yes", 1, 1);
+        mqtt_publish(fd, T_CAP, p2pcam_alive() == 1 ? "yes" : "no", 1, 1);
 
         int last = read_pin(BTN_PIN), cand = last, agree = 0;
         if (last < 0) last = 1, cand = 1;
-        time_t last_ping = time(NULL), press_start = 0;
+        time_t last_ping = time(NULL), last_cap = 0;
+        long press_start_ms = 0;
         unsigned char buf[4096];
 
         while (running) {
@@ -496,34 +527,66 @@ int main(int argc, char **argv)
                 if (v == cand) agree++; else { cand = v; agree = 1; }
                 if (agree >= DEBOUNCE && cand != last) {
                     if (last == 1 && cand == 0) {
-                        press_start = time(NULL);
-                        /* Local ack FIRST, before any network work. The webhook /
-                         * broker round trip is exactly the interval in which a
-                         * person decides the tap did nothing and HOLDS — and a
-                         * hold is the factory-reset risk on this pin. */
+                        /* PRESS: ack immediately, publish nothing yet.
+                         *
+                         * The local ack is the SAFETY feature and must not wait
+                         * for anything — the interval between a tap and audible
+                         * feedback is exactly when a person decides it failed and
+                         * HOLDS, and a hold is the factory-reset risk on this pin.
+                         */
+                        press_start_ms = now_ms();
                         system("httpclt get "
                                "'http://127.0.0.1:8001/playaudio?file=/tmp/ha-tts/ack.wav'"
                                " >/dev/null 2>&1");
-                        /* 🔴 JSON, NOT a bare string. HA's MQTT `event` platform
-                         * does json_loads_object() then pops "event_type"; a bare
-                         * "press" is SILENTLY discarded — entity stays unknown with
-                         * no error anywhere. duration_ms rides along into the
-                         * entity attributes and lets HA reject a long press as a
-                         * second, independent guard against the reset gesture. */
-                        char msg[128];
+                        fprintf(stderr, "press (ack fired)\n");
+                    } else if (last == 0 && cand == 1) {
+                        /* 🔑 PUBLISH ON RELEASE, WITH THE MEASURED DURATION.
+                         *
+                         * The first version published on the falling edge with
+                         * duration_ms hardcoded to POLL_MS*DEBOUNCE. That made the
+                         * HA-side tap guard (`duration_ms < 800`) DECORATIVE: a
+                         * constant 160 can never fail the test, so the condition
+                         * could not reject anything while looking like protection.
+                         * A guard that cannot fire is worse than no guard, because
+                         * it gets trusted.
+                         *
+                         * You cannot report a duration you have not finished
+                         * measuring — so the event moves to the release edge, where
+                         * the number is real. The cost is that the assist starts
+                         * one press-length later (~200 ms for a tap), which is
+                         * imperceptible and already covered by the beep the user
+                         * heard on the way down.
+                         *
+                         * A hold that is never released now produces NO event at
+                         * all, which is the correct behaviour for a gesture we
+                         * refuse to support.
+                         *
+                         * 🔴 JSON, NOT a bare string: HA's `event` platform does
+                         *    json_loads_object() then pops "event_type", and a bare
+                         *    "press" is SILENTLY discarded — entity stays unknown
+                         *    with no error anywhere.
+                         */
+                        long dur = press_start_ms ? (now_ms() - press_start_ms) : -1;
+                        press_start_ms = 0;
+                        char msg[160];
                         snprintf(msg, sizeof msg,
-                                 "{\"event_type\":\"press\",\"duration_ms\":%d}",
-                                 POLL_MS * DEBOUNCE);
+                                 "{\"event_type\":\"press\",\"duration_ms\":%ld}",
+                                 dur);
                         mqtt_publish(fd, T_BUTTON, msg, 1, 0);  /* never retained */
-                        fprintf(stderr, "TAP published\n");
-                    } else if (last == 0 && cand == 1 && press_start) {
-                        press_start = 0;
+                        fprintf(stderr, "TAP published (duration_ms=%ld)\n", dur);
                     }
                     last = cand;
                 }
             }
 
             time_t now = time(NULL);
+            /* Refresh liveness periodically — a value published once at connect
+             * would be a snapshot presented as a state, and p2pcam can die
+             * (it is what start.sh's crash path exists for) long after we came up. */
+            if (now - last_cap >= 60) {
+                last_cap = now;
+                mqtt_publish(fd, T_CAP, p2pcam_alive() == 1 ? "yes" : "no", 1, 1);
+            }
             if (now - last_ping >= KEEPALIVE / 2) {
                 unsigned char ping[2] = { 0xC0, 0x00 };
                 if (wr(fd, ping, 2) < 0) {
