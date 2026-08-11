@@ -93,14 +93,17 @@ declare -A WANT_MD5=(
 AGENT_SRC="dev/build/icam365_mqtt_agent"
 
 # ---- args -----------------------------------------------------------------
-NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0
+NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0 PROBE_HOOK=0
+ACCEPT_SHARED="${ICAM_ACCEPT_SHARED_CRED:-0}"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --label)      LABEL="${2:-}"; shift 2 ;;
-    --commit)     COMMIT=1; shift ;;
-    --revert)     REVERT=1; shift ;;
-    --verify-run) VERIFY_RUN=1; COMMIT=1; shift ;;
-    --no-hook)    SKIP_HOOK=1; shift ;;
+    --label)              LABEL="${2:-}"; shift 2 ;;
+    --commit)             COMMIT=1; shift ;;
+    --revert)             REVERT=1; shift ;;
+    --verify-run)         VERIFY_RUN=1; COMMIT=1; shift ;;
+    --no-hook)            SKIP_HOOK=1; shift ;;
+    --probe-hook)         PROBE_HOOK=1; shift ;;
+    --accept-shared-cred) ACCEPT_SHARED=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 22 ;;
     *) if [ -z "$NAME" ]; then NAME="$1"; elif [ -z "$IP" ]; then IP="$1";
@@ -137,7 +140,7 @@ SSH_OPTS=(-p "$CAM_PORT" -o ConnectTimeout=8 -o BatchMode=yes
           -o MACs=+hmac-sha2-256)
 
 # cam_sh <command> — run a shell command ON THE CAMERA.
-cam_sh() {
+cam_sh_impl() {
   if [ -n "$VIA" ]; then
     ssh -o ConnectTimeout=8 -o BatchMode=yes "$VIA" \
         "ssh $(printf '%q ' "${SSH_OPTS[@]}")root@$IP $(printf '%q' "$1")"
@@ -145,6 +148,62 @@ cam_sh() {
     ssh "${SSH_OPTS[@]}" "root@$IP" "$1"
   fi
 }
+cam_sh() { cam_sh_impl "$1"; }
+
+# ═══════════════════════════════════════════════════════════════════════════
+# --probe-hook : READ-ONLY. Answer "which custom_pre_init.sh does this unit's
+# boot chain actually source?" by observation, because the repo disagrees with
+# itself and installing to the uncalled one is persistence that silently never
+# runs — discovered weeks later by a camera that did not come back.
+# ═══════════════════════════════════════════════════════════════════════════
+probe_hook() {
+  say "Probing $NAME ($IP) — READ-ONLY, nothing is written"
+  # Only applets proven present here: ls, grep, awk, sed, head, cat, mount, df,
+  # find. No stat/wc/cut/dirname/basename — `which` would claim they exist.
+  cam_sh '
+    echo "### 1. Boot-chain references to custom_pre_init (the deciding evidence)"
+    for f in /bak/start.sh /home/start.sh /etc/start.sh /usr/bin/start.sh \
+             /bak/custom_init.sh /home/custom_init.sh /etc/custom_init.sh \
+             /etc/init.d/rcS /etc/inittab; do
+      [ -f "$f" ] && grep -n "custom_pre_init" "$f" 2>/dev/null | sed "s|^|  $f:|"
+    done
+    echo "### 2. Which custom_pre_init.sh files actually EXIST"
+    for f in /bak/custom_pre_init.sh /home/custom_pre_init.sh /etc/custom_pre_init.sh; do
+      if [ -f "$f" ]; then echo "  EXISTS   $f  ($(ls -l "$f" | awk "{print \$5}") bytes)";
+      else echo "  absent   $f"; fi
+    done
+    echo "### 3. Any OTHER shell script that mentions it (catch a path we did not guess)"
+    # Bounded to *.sh via find rather than `grep -r`: /bak holds p2pcam.sqfs, a
+    # 3.7 MB nested squashfs, and recursing a binary is slow and prints noise.
+    for f in $(find /etc /bak /home -name "*.sh" -type f 2>/dev/null | head -60); do
+      grep -l "custom_pre_init" "$f" 2>/dev/null
+    done | head -10 | sed "s|^|  |"
+    echo "### 4. Mounts — a read-only squashfs cannot hold a hook"
+    mount 2>/dev/null | grep -E " / | /bak | /home " | sed "s|^|  |"
+    echo "### 5. Free space (the hook plus four artefacts need room)"
+    df -h /bak /home /tmp 2>/dev/null | sed "s|^|  |"
+  '
+  cat <<'EOF'
+
+  HOW TO READ THIS
+  ----------------
+  Section 1 is the answer. The path in the sourcing line is the file to install
+  to — NOT whichever file happens to exist (section 2), and NOT the one this
+  repo's comments assume. If section 1 is EMPTY, do not install: the vendor
+  chain on this unit reaches custom_pre_init some other way (or not at all), and
+  guessing produces a hook that never runs while every check looks fine.
+
+  ⚠️ Section 4 reports mount FLAGS, which are a status, not an effect. A path can
+     read rw and still fail to write. The install proves writability for real —
+     it syntax-checks on the camera and rolls back to the pristine backup on any
+     doubt — so this probe deliberately does NOT touch the filesystem to find out.
+
+  Then:  ICAM_HOOK=<the path from section 1> ./scripts/deploy-camera.sh ...
+EOF
+}
+
+# Runs before the build: a read-only question should not need a cross-compile.
+if [ "$PROBE_HOOK" = 1 ]; then probe_hook; exit 0; fi
 
 # cam_put <local-file> <remote-path> — stream bytes in. No scp: the camera has a
 # minimal dropbear and `cat >` is the transport dev/README.md measured working.
@@ -233,14 +292,64 @@ else
   WRITE_CRED=1
   case "$MQTT_USER" in
     homeassistant|jp|admin|mqtt)
-      bad "REFUSING: MQTT_USER='$MQTT_USER' is a shared/high-privilege account."
-      bad "This camera leaks its own storage to anyone on the VLAN, so writing that"
-      bad "account to its flash hands out broker-wide write. JP's ruling is a SCOPED"
-      bad "user per unit, ACL-limited to icam365/<mac>/# and its own discovery node."
-      bad "Note '$MQTT_USER' — the account in use today is homeassistant, HA's own"
-      bad "service identity, which is HIGHER privilege than jp, not lower."
-      exit 1 ;;
-  esac
+      if [ "$ACCEPT_SHARED" != 1 ]; then
+        bad "REFUSING: MQTT_USER='$MQTT_USER' is a shared/high-privilege account."
+        bad "This camera leaks its own storage to anyone on the VLAN, so writing that"
+        bad "account to its flash hands out broker-wide write. JP's original ruling was"
+        bad "a SCOPED user per unit, ACL-limited to icam365/<mac>/# and its own node."
+        bad "Note '$MQTT_USER' — the account in use today is homeassistant, HA's own"
+        bad "service identity, which is HIGHER privilege than jp, not lower."
+        bad ""
+        bad "JP has since DECIDED to accept this exposure for now (see below). If that"
+        bad "is the deploy you mean, say so explicitly:"
+        bad "    --accept-shared-cred     (or ICAM_ACCEPT_SHARED_CRED=1)"
+        exit 1
+      fi
+      # ═══════════════════════════════════════════════════════════════════════
+      # THE ACKNOWLEDGED PATH. Loud on purpose: this is the one step that puts a
+      # broker-wide credential on a device that discloses its own storage.
+      # ═══════════════════════════════════════════════════════════════════════
+      bad "PROCEEDING WITH A SHARED CREDENTIAL — '$MQTT_USER' — BY EXPLICIT OVERRIDE."
+      bad "What this actually does: writes '$MQTT_USER' and its password to"
+      bad "$STORE/mqtt.cred on a camera that discloses its admin password to any"
+      bad "unauthenticated request on the VLAN (docs/security.md). Anyone who can"
+      bad "reach the camera can therefore read this credential."
+      case "$MQTT_USER" in
+        homeassistant)
+          bad "'$MQTT_USER' is HOME ASSISTANT'S OWN broker identity. It cannot be"
+          bad "rotated or revoked without breaking HA itself — which is the specific"
+          bad "way it is worse than a dedicated account, quite apart from privilege." ;;
+        jp)
+          bad "'jp' is the SHARED HUMAN account. Leaking it also reaches the"
+          bad "Battery-Emulator / BMW-pack bridge (GoodWe -> 'No battery')."
+          bad "⚠️ JP's decision covers 'homeassistant'. It does NOT cover 'jp'."
+          bad "   If you are here with 'jp', you are outside the recorded decision." ;;
+        *)
+          bad "⚠️ JP's decision covers 'homeassistant' only — NOT '$MQTT_USER'."
+          bad "   You are outside the recorded decision." ;;
+      esac
+      # 🔑 THE CONDITION, WRITTEN NEXT TO THE DECISION. Per CLAUDE.md: nothing
+      #    re-examines a decision when its premise moves, least of all when the
+      #    deciding party is the one who moves it — from the inside that just feels
+      #    like the next thing you did. So the premise is stated here, at the point
+      #    of action, rather than in a memory file nobody re-reads mid-deploy.
+      warn "RECORDED CONDITION (2026-08-11): JP accepted this because a scoped user"
+      warn "would be scoped IN NAME ONLY — HA's Mosquitto has authentication and no"
+      warn "authorisation (nginx /superuser returns 200; every authenticated user is"
+      warn "a superuser), so scoping buys nothing today. The side broker is deferred."
+      warn "⇒ THIS DECISION EXPIRES IF EITHER MOVES: authorisation gets fixed on the"
+      warn "  broker, or a side broker appears. At that point a scoped user starts"
+      warn "  buying real containment and this override should stop being used."
+      warn "It is NOT 'shared creds are fine' — it is 'scoping is currently inert'." ;;
+    # 🔴 THIS ARM EXISTS BECAUSE THE CODE FELL THROUGH TO IT ONCE. With the
+    #    override taken, the shared-account branch printed its red warnings and
+    #    then execution reached an unconditional "✅ is not a known shared
+    #    account" — a cheerful line flatly contradicting the four red ones above
+    #    it, in the same output. Caught by running the override, not by reading
+    #    the diff. It is the repo's signature hazard produced by my own hand:
+    #    a self-report that looks identical whether or not it is true. The
+    #    reassurance now lives in the arm that earns it and nowhere else.
+    *)
   ok "MQTT_USER='$MQTT_USER' is not a known shared account"
   # 🔴 DO NOT LET THIS READ AS CONTAINMENT. It checks the NAME and nothing else.
   #    MEASURED 2026-08-11 (scripts/lib/broker-user.sh): HA's Mosquitto add-on has
@@ -258,7 +367,8 @@ else
   bad "superuser (nginx /superuser returns 200). A scoped user is currently"
   bad "scoped in NAME ONLY, so flash creds still imply broker-wide write."
   warn "This gate prevents shipping HA's own identity; it does not yet deliver"
-  warn "JP's containment. Fix authorisation broker-side before relying on it."
+  warn "JP's containment. Fix authorisation broker-side before relying on it." ;;
+  esac
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
