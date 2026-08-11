@@ -147,10 +147,47 @@ typedef char ceiling_assert[(GAIN_CEILING <= GAIN_HARD_MAX) ? 1 : -1];
  * only thing that distinguishes "healthy" from "never started". */
 #define HEARTBEAT_MS   60000L
 
+/* 🔴 GAIN APPLIED ONCE AT PROCESS START. MEASURED 2026-08-11: a camera self-reboot
+ * leaves the mixer at 42 — seven rungs above the 35 JP set by ear — because the
+ * firmware derives its boot level from `voice_volume` in /bak (currently 5). The
+ * button then works perfectly and is simply twice as loud as he chose, with the HA
+ * entity reading `unknown`, so nothing reports it.
+ *
+ * 🔑 A reboot does not only stop the button; it brings it back WRONG and LOUD, and
+ *    that is worse, because a dead button announces itself on the first press while a
+ *    wrong gain waits for it.
+ *
+ * ⚠️ ONCE PER PROCESS, NOT PER RECONNECT. A network blip must not stomp a level the
+ *    human adjusted mid-session; only a fresh process — i.e. a reboot or a crash —
+ *    restores the default. Applied through gain_apply() so the ceiling still governs.
+ *
+ * ⚠️ This is a hard-coded default, and it will drift from JP's taste the moment he
+ *    changes the slider and reboots. The durable fix is a preference store on the HA
+ *    side re-asserting his value; until that exists this is strictly better than
+ *    returning to the firmware's level. Change it here if his taste changes. */
+#define GAIN_ON_START  35
+
 /* Local reject threshold, mirroring HA's guard. The agent measures the duration,
  * so it can give the feedback immediately instead of waiting for a round trip that
  * produces nothing visible. */
 #define HOLD_REJECT_MS 800
+
+/* 🔴 THE SHORT-PRESS BAND IS REACHABLE, AND I WRONGLY ARGUED IT WAS NOT. I reasoned
+ * that no real press could report under 160 ms because detection needs
+ * POLL_MS x DEBOUNCE agreeing polls — but DETECTION and DURATION are different
+ * quantities. Duration runs from CONFIRMATION to release, so a press confirmed at one
+ * poll and released by the next reports ~80-90 ms. MEASURED: JP produced a 90 ms
+ * press, HA's guard rejected it, and because the nope clip fired only on HOLDS he got
+ * the ack chime and then silence.
+ *
+ * 🔑 A rejection must be audible. That principle was applied to holds and not to short
+ *    presses purely because I had convinced myself short presses could not happen —
+ *    the assumption smuggled the gap past the principle.
+ *
+ * ⚠️ THIS BOUND EXISTS IN TWO PLACES: here, and in the HA automation's
+ *    `100 <= duration_ms < 800` guard. CHANGE ONE, CHANGE BOTH — the same
+ *    two-files-one-value hazard that nearly shipped a mismatched uptime entity id. */
+#define TAP_MIN_MS     100
 
 static volatile int running = 1;
 static void on_sig(int s) { (void)s; running = 0; }
@@ -245,11 +282,19 @@ static void sleep_s(int secs)
 }
 
 #define ACK_CLIP   "/tmp/ha-tts/ack.wav"
+/* Full-scale source the ack is derived from. ONE artefact, scaled on demand — not N
+ * pre-rendered variants, because every variant is another file that must survive a
+ * reboot, and this project lost the original ack clip precisely by keeping a needed
+ * artefact in exactly one unguarded place. N of them is that risk N times over. */
+#define ACK_FULL   "/tmp/ha-tts/ack_full.wav"
+#define VENDOR_HDR 58            /* `data` payload begins here; see docs/audio-media */
+#define CHIME_DEFAULT_PCT 10     /* JP's ear-approved level (0.10 of full scale) */
 #define NOPE_CLIP  "/tmp/ha-tts/nope.wav"
 
 static char T_STATUS[128], T_BUTTON[128], T_GAIN[128], T_GAIN_SET[128];
 static char T_CAP[128], T_PLAY_SET[128], T_PLAY_RES[128], T_DISCOVERY[160];
 static char T_UPTIME[128];
+static char T_CHIME[128], T_CHIME_SET[128];
 
 static void build_topics(void)
 {
@@ -259,6 +304,8 @@ static void build_topics(void)
     snprintf(T_GAIN_SET,  sizeof T_GAIN_SET,  "icam365/%s/gain/set",   MAC_FLAT);
     snprintf(T_CAP,       sizeof T_CAP,       "icam365/%s/capture",    MAC_FLAT);
     snprintf(T_UPTIME,    sizeof T_UPTIME,    "icam365/%s/uptime",     MAC_FLAT);
+    snprintf(T_CHIME,     sizeof T_CHIME,     "icam365/%s/chime",      MAC_FLAT);
+    snprintf(T_CHIME_SET, sizeof T_CHIME_SET, "icam365/%s/chime/set",  MAC_FLAT);
     snprintf(T_PLAY_SET,  sizeof T_PLAY_SET,  "icam365/%s/play/set",   MAC_FLAT);
     snprintf(T_PLAY_RES,  sizeof T_PLAY_RES,  "icam365/%s/play/result",MAC_FLAT);
     snprintf(T_DISCOVERY, sizeof T_DISCOVERY,
@@ -441,6 +488,68 @@ static int gain_apply(int want, int *was_clamped)
  * Double-fork so the grandchild is reparented to init and reaped there: no zombie,
  * and no wait() anywhere on the hot path.
  */
+/* ── G.711 A-law <-> linear ────────────────────────────────────────────────────
+ * VERIFIED before use, not trusted: decode->encode is the identity for all 256 codes,
+ * and this decoder reproduced ffmpeg's own output for the real chime file to
+ * 3200/3200 samples. A wrong table here would garble the one sound JP hears on every
+ * press, so it was checked against an independent reference rather than eyeballed. */
+static int alaw2lin(unsigned char a)
+{
+    a ^= 0x55;
+    int t = (a & 0x0F) << 4;
+    int seg = (a & 0x70) >> 4;
+    if (seg == 0)      t += 8;
+    else if (seg == 1) t += 0x108;
+    else             { t += 0x108; t <<= seg - 1; }
+    return (a & 0x80) ? t : -t;
+}
+
+static const short seg_end[8] = {0x1F,0x3F,0x7F,0xFF,0x1FF,0x3FF,0x7FF,0xFFF};
+static unsigned char lin2alaw(int pcm)
+{
+    int mask, seg = 8, aval;
+    pcm >>= 3;
+    if (pcm >= 0) mask = 0xD5;
+    else { mask = 0x55; pcm = -pcm - 1; }
+    for (int i = 0; i < 8; i++) if (pcm <= seg_end[i]) { seg = i; break; }
+    if (seg >= 8) return (unsigned char)(0x7F ^ mask);
+    aval = seg << 4;
+    aval |= (seg < 2) ? (pcm >> 1) & 0x0F : (pcm >> seg) & 0x0F;
+    return (unsigned char)(aval ^ mask);
+}
+
+/* Render ACK_CLIP from ACK_FULL at `pct` percent. Returns the applied value, or -1.
+ *
+ * 🔑 Scaling happens ONCE PER CHANGE, not per play — the ack must stay a `strcpy` of a
+ *    path on the hot press path, never a DSP pass. And amplitude is the ONLY thing that
+ *    moves: the 0.400 s length is what keeps the device hold clear of the mic-open
+ *    window, so a volume control must never alter duration. */
+static int chime_apply(int pct)
+{
+    if (pct < 0)   pct = 0;
+    if (pct > 100) pct = 100;
+    FILE *in = fopen(ACK_FULL, "rb");
+    if (!in) { fprintf(stderr, "chime: %s missing — cannot rescale\n", ACK_FULL); return -1; }
+    static unsigned char buf[131072];
+    size_t n = fread(buf, 1, sizeof buf, in);
+    fclose(in);
+    if (n <= VENDOR_HDR) { fprintf(stderr, "chime: source too small (%u)\n", (unsigned)n); return -1; }
+    for (size_t i = VENDOR_HDR; i < n; i++) {
+        int lin = alaw2lin(buf[i]);
+        buf[i] = lin2alaw((int)((long)lin * pct / 100));
+    }
+    /* .part then rename, so a press mid-write can never read a half-written clip. */
+    char part[160]; snprintf(part, sizeof part, "%s.part", ACK_CLIP);
+    FILE *out = fopen(part, "wb");
+    if (!out) { fprintf(stderr, "chime: cannot write %s\n", part); return -1; }
+    size_t w = fwrite(buf, 1, n, out);
+    fclose(out);
+    if (w != n) { remove(part); fprintf(stderr, "chime: short write\n"); return -1; }
+    if (rename(part, ACK_CLIP) != 0) { remove(part); fprintf(stderr, "chime: rename failed\n"); return -1; }
+    fprintf(stderr, "chime volume -> %d%% (%u bytes)\n", pct, (unsigned)n);
+    return pct;
+}
+
 static void play_async(const char *path)
 {
     pid_t a = fork();
@@ -506,11 +615,18 @@ static void publish_discovery(int fd)
          * either side shipped. Change one of these two and you must change both. */
         "\"up\":{\"p\":\"sensor\",\"name\":\"Uptime\",\"stat_t\":\"%s\","
                 "\"unit_of_meas\":\"s\",\"dev_cla\":\"duration\","
-                "\"uniq_id\":\"icam365_%s_uptime\"}"
+                "\"uniq_id\":\"icam365_%s_uptime\"},"
+        /* JP asked for the volumes on the dashboard. Named "Chime volume" so the
+         * entity reads chime_volume, distinct from the speaker gain beside it. */
+        "\"chime\":{\"p\":\"number\",\"name\":\"Chime volume\",\"cmd_t\":\"%s\","
+                   "\"stat_t\":\"%s\",\"min\":0,\"max\":100,\"step\":5,"
+                   "\"unit_of_meas\":\"%%\",\"mode\":\"slider\","
+                   "\"uniq_id\":\"icam365_%s_chime\"}"
       "}}",
       MAC_FLAT, MAC_COLON, T_STATUS, T_BUTTON, MAC_FLAT,
       T_GAIN_SET, T_GAIN, GAIN_CEILING, MAC_FLAT, T_CAP, MAC_FLAT,
-      T_UPTIME, MAC_FLAT);
+      T_UPTIME, MAC_FLAT,
+      T_CHIME_SET, T_CHIME, MAC_FLAT);
     /* 🔴 REFUSE TO PUBLISH A TRUNCATED PAYLOAD. snprintf() truncates SILENTLY and
      * returns the length it WANTED, so a buffer one component too small yields
      * invalid JSON that HA discards without a word: no entities appear, nothing
@@ -536,6 +652,19 @@ static void publish_discovery(int fd)
 
 static void handle_message(int fd, const char *topic, const char *payload)
 {
+    if (strcmp(topic, T_CHIME_SET) == 0) {
+        int applied = chime_apply(atoi(payload));
+        if (applied >= 0) {
+            char v[16]; snprintf(v, sizeof v, "%d", applied);
+            /* RETAINED, and that is the whole preference store. A reboot wipes /tmp,
+             * but the broker still holds this value and redelivers it on subscribe —
+             * so the human's chosen chime level survives a reboot for free, without a
+             * file on the camera or an input_number in HA. The mixer gain has no such
+             * memory, which is exactly why it comes back wrong and this will not. */
+            mqtt_publish(fd, T_CHIME, v, 1, 1);
+        }
+        return;
+    }
     if (strcmp(topic, T_GAIN_SET) == 0) {
         int want = atoi(payload);
         int clamped = 0;
@@ -624,6 +753,8 @@ int main(int argc, char **argv)
     setvbuf(stderr, NULL, _IOLBF, 0);
 
     int backoff = 2;
+    int gain_restored = 0;          /* once per PROCESS — see GAIN_ON_START */
+    int chime_rendered = 0;         /* default render; a retained value overrides it */
     while (running) {
         int fd = mqtt_connect(argv[1], atoi(argv[2]), argv[3], argv[4]);
         if (fd < 0) {
@@ -635,8 +766,23 @@ int main(int argc, char **argv)
         backoff = 2;
         fprintf(stderr, "connected to broker\n");
 
-        const char *subs[3] = { T_GAIN_SET, T_PLAY_SET, "homeassistant/status" };
-        mqtt_subscribe(fd, subs, 3);
+        if (!chime_rendered) {
+            chime_rendered = 1;
+            int c0 = chime_apply(CHIME_DEFAULT_PCT);
+            if (c0 >= 0) { char v[16]; snprintf(v, sizeof v, "%d", c0);
+                           mqtt_publish(fd, T_CHIME, v, 1, 1); }
+        }
+        if (!gain_restored) {
+            gain_restored = 1;
+            int clamped = 0;
+            int applied = gain_apply(GAIN_ON_START, &clamped);
+            fprintf(stderr, "startup gain -> %d (requested %d%s)\n",
+                    applied, GAIN_ON_START, clamped ? ", CLAMPED" : "");
+        }
+
+        const char *subs[4] = { T_GAIN_SET, T_PLAY_SET, T_CHIME_SET,
+                                "homeassistant/status" };
+        mqtt_subscribe(fd, subs, 4);
         publish_discovery(fd);
         mqtt_publish(fd, T_STATUS, "online", 1, 1);
         int g0 = gain_read();
@@ -852,11 +998,13 @@ int main(int argc, char **argv)
                          * audible by construction.
                          *
                          * Only on this branch. A valid tap never hears it. */
-                        if (dur >= HOLD_REJECT_MS) {
+                        if (dur >= HOLD_REJECT_MS || (dur >= 0 && dur < TAP_MIN_MS)) {
                             play_async(NOPE_CLIP);
-                            fprintf(stderr, "HELD %ld ms — rejected locally, "
-                                            "nope clip played (tap, do not hold)\n",
-                                    dur);
+                            fprintf(stderr, "%s %ld ms — outside [%d,%d) so HA will "
+                                            "reject it; nope clip played so the press "
+                                            "is never silently ignored\n",
+                                    dur >= HOLD_REJECT_MS ? "HELD" : "TOO SHORT",
+                                    dur, TAP_MIN_MS, HOLD_REJECT_MS);
                         }
                         mqtt_publish(fd, T_BUTTON, msg, 1, 0);  /* never retained */
                         fprintf(stderr, "TAP published (duration_ms=%ld)\n", dur);
