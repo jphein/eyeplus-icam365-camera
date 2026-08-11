@@ -23,9 +23,13 @@ After any change, verify the rebuilt file matches what you deploy BYTE FOR BYTE.
 that produces something merely *similar* looks like it closes the "clip can never vanish"
 gap and does not.
 
-AMPLITUDE IS EAR-SET, and only an ear can set it: 0.62 was JP's "too loud", so it is now
-0.28 (-6.9 dB, measured RMS 6624 -> 2990). Change this number freely; it is the one
-parameter with no correct value derivable from first principles.
+AMPLITUDE IS EAR-SET, and only an ear can set it. History, because the trajectory is more
+useful than the current value: 0.62 "too loud" -> 0.28 "still too loud" -> 0.10.
+Two rejections in the same direction earn a decisive step rather than another halving —
+converging from above one cautious notch at a time spends someone's patience, and the
+person spending it is the one who has to listen each time.
+Change this number freely; it is the one parameter with no correct value derivable from
+first principles.
 
 ⚠️ DO NOT change the LENGTH while iterating volume. The 0.400 s duration is what keeps the
 device-hold at ~1.68 s and therefore clear of the ~2.5 s mic-open window. Amplitude is
@@ -52,7 +56,7 @@ notes=[(523.25,0.00),(659.25,0.075),(783.99,0.15)]   # C5-E5-G5 gentle ascend
 total=int(sr*0.40); buf=np.zeros(total)
 for f,onset in notes:
     seg=note(f,0.26,P); s=int(sr*onset); e=min(s+len(seg),total); buf[s:e]+=seg[:e-s]
-buf/=np.max(np.abs(buf)); buf*=0.28   # 0.62 was TOO LOUD by JP's ear; -6.9 dB
+buf/=np.max(np.abs(buf)); buf*=0.10   # ear-set: 0.62 and 0.28 were both TOO LOUD
 pcm=(buf*32767).astype('<i2')
 with wave.open('chime16.wav','wb') as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm.tobytes())
