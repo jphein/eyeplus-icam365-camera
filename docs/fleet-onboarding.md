@@ -34,7 +34,7 @@ it looks like when the stage silently did not work.
 | 2 | bind (optional) | KATANA + WAN window | `bind-camera.sh` | unbound boots take ~210 s **or never join at all** |
 | 3 | enroll in HA | KATANA | `enroll-camera.sh` | ONVIF instead of Generic ⇒ a second unit **silently replaces** the first |
 | 4 | go2rtc stream | **HA-VM** | `gen_icam365_unit.py --go2rtc` | mic URL resolves to nothing; STT hears silence |
-| 5 | broker identity | HA UI (JP) | `lib/broker-user.sh` | a user that **looks** scoped and is a superuser |
+| 5 | broker identity | ⚠️ **nothing today** — deferred by JP | (`lib/broker-user.sh`, staged for later) | a user that **looks** scoped and is a superuser |
 | 6 | camera-side deploy | KATANA→HA-VM | `deploy-camera.sh` | agent staged and never started; watchdog logs success over a corpse |
 | 7 | HA package | KATANA | `gen_icam365_unit.py` | package deployed, entity ids off by a label |
 | 8 | **helper patches** | HA-VM | two patches, §8 | 🔴 **the unit listens in its own room and answers out of `.230`** |
@@ -147,9 +147,28 @@ that audio track, and the mainstream drops whole GOPs.
 
 ## Stage 5 — broker identity · 🔴 read this before writing "scoped ✓" anywhere
 
+> ### ⚠️ WHAT ACTUALLY SHIPS TODAY (JP's decision, 2026-08-11): **no scoped user**
+>
+> Containment is **DEFERRED**. A unit deployed today authenticates as the shared
+> `homeassistant` account, which is why stage 6 requires an explicit
+> `--accept-shared-cred` consent flag. **This stage creates nothing right now** — read it
+> for the exposure you are accepting and for what changes the answer later.
+>
+> 🔑 **The deferral is coherent, and the measurement below is why**: a scoped user would
+> not have bought containment on this broker anyway, so deferring a control that does not
+> exist costs nothing *in containment terms*. What it does defer is the **identity** prize
+> — getting HA's own service account off a device that leaks its storage — and that cost
+> is real and currently unpaid.
+>
+> ⚠️ **The condition, written next to the decision** (because nothing re-examines a
+> decision when its premise moves): this holds **while broker authorisation does not
+> exist**. If authorisation is fixed, or a side broker appears, a scoped user starts
+> buying real containment and the shared credential should stop being used. That is the
+> expiry, not a vague "revisit later".
+
 `scripts/lib/broker-user.sh <slug> <macflat> --broker-host <host>` — **emit-only, it
 applies nothing.** It stages the credential, an add-on `logins:` entry, an ACL fragment
-and a bridge fragment.
+and a bridge fragment, for whenever the condition above expires.
 
 > 🔴 **MEASURED: the Home Assistant Mosquitto add-on has authentication and NO
 > authorisation.** Its auth plugin runs an HTTP backend whose `/superuser` and `/acl`
@@ -166,12 +185,16 @@ Consequences, stated plainly because the comfortable reading is wrong:
 - **The natural check passes either way.** "Can the scoped user reach its own topics?"
   succeeds whether or not the ACL works. 🔴 **Only a DENY test discriminates** — subscribe
   to `#` and see whether you are refused. Today you will not be. **Record what you saw.**
-- **It is still worth doing.** It gets *HA's own `homeassistant` service account* off a
-  device that leaks its storage unauthenticated — the worst single item on the board —
-  and gives an independently revocable, attributable identity.
-- ⚠️ **The premise of JP's "scoped user first" ruling has moved.** He chose it to obtain
-  containment via ACL; containment via ACL is not available on this broker. That is a
-  re-decision for him, not something to execute as briefed.
+- **It is still worth doing, eventually.** A distinct user gets *HA's own
+  `homeassistant` service account* off a device that leaks its storage unauthenticated —
+  the worst single item on the board — and gives an independently revocable, attributable
+  identity. ⚠️ **That benefit is independent of the ACL question**, so the deferral above
+  postpones something worth having; it does not make it worthless.
+- ✅ **The premise of JP's earlier "scoped user first" ruling moved, and it went back to
+  him rather than being executed as briefed.** He chose it to obtain containment via ACL;
+  containment via ACL is not available on this broker. **Outcome: he re-decided —
+  defer.** Recorded here as a closed loop rather than an open worry, because "the premise
+  moved" is only half a story until someone says what happened next.
 - 🔴 **Not scriptable from the agents' side**: the Supervisor API returns 401 without a
   token, so the `logins:` entry needs JP in the HA UI, plus an add-on restart (which
   briefly drops every MQTT client). When restarting, verify the **unrelated** consumers
@@ -468,7 +491,7 @@ that is working.
 | item | state |
 |---|---|
 | **Reboot persistence** | 🔴 blocked on the broker question. Camera reboots wipe `/tmp`; the unit returns **wrong and loud, silently** |
-| **Broker containment** | 🔴 unavailable on this broker. Honest label: *scoped identity, unscoped authority* |
+| **Broker containment** | 🔴 unavailable on this broker, and **deferred by JP (2026-08-11)** — units ship on the shared `homeassistant` credential behind an explicit consent flag. Honest label: *shared identity, unscoped authority*. Expires if broker authorisation is fixed or a side broker appears |
 | **Hook path `/bak` vs `/home`** | ⚠️ unresolved; needs one observation on a live unit |
 | **`--verify-run` on real hardware** | ⚠️ loopback-proven only |
 | **Emission** | ⚠️ per unit, by ear, once. Not transferable between units |
