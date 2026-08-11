@@ -28,7 +28,22 @@
  *    binaries this camera cannot load at all, failing at exec in a way that reads
  *    like a missing file. Use the uClibc toolchain from dev/Makefile.
  *
- * RUN:  icam365_mqtt_agent <broker-ip> <port> <user> <pass>
+ * RUN:  icam365_mqtt_agent <broker-ip> <port> <user> <pass> [label]
+ *
+ *   [label] is the HUMAN name only — "wall" gives the HA device "iCam365 wall",
+ *   from which HA derives entity_ids icam365_wall_*. Omit it and the name falls
+ *   back to "iCam365 <mac-flat>", which is ugly on purpose: a second unit must
+ *   never inherit .230's entity slugs by default. Identity (`ids`, `uniq_id`,
+ *   every topic) is MAC-keyed and is NOT affected by this argument.
+ *
+ *   🔴 .230 MUST NOW BE LAUNCHED WITH `.230` AS THE LABEL. Its old name was
+ *      hardcoded, so relaunching it unlabelled renames the device to
+ *      "iCam365 bc2b…" — existing entity_ids survive (HA fixes entity_id at
+ *      registration, so sensor.icam365_230_uptime and the automations that
+ *      reference it keep working), but the friendly names change and any entity
+ *      created AFTER the rename gets the new slug. Delete-and-readd the device
+ *      unlabelled and the staleness automation breaks on a sensor that no longer
+ *      exists. Pass the label; do not rely on the registry's memory.
  *
  * ═══════════════════════════════════════════════════════════════════════════════
  * 🔴 THE GAIN CLAMP IS THE ONLY THING LEFT STANDING BETWEEN A PUBLISH AND A SIREN
@@ -109,6 +124,58 @@ static int read_mac(void)
              MAC_FLAT[4], MAC_FLAT[5], MAC_FLAT[6], MAC_FLAT[7],
              MAC_FLAT[8], MAC_FLAT[9], MAC_FLAT[10], MAC_FLAT[11]);
     return 0;
+}
+
+/* ---- the device NAME (the only per-unit human string) -------------------- *
+ *
+ * 🔑 IDENTITY IS MAC-KEYED; ONLY THE NAME IS COSMETIC — AND THE COSMETIC ONE IS
+ *    THE ONE THAT LEAKS. `ids`, every `uniq_id` and every topic already carry the
+ *    MAC, so two cameras cannot collide in HA's registry. But HA derives an
+ *    entity_id from the DEVICE name + the component name, so a hardcoded
+ *    "iCam365 .230" on a second unit produces button.icam365_230_talk_button_2 —
+ *    a `_2` suffix that is not an error anywhere, just a permanently wrong-looking
+ *    entity that every dashboard and automation must then spell out by hand.
+ *
+ * The unlabelled default is the MAC, not ".230", deliberately: an unnamed second
+ * unit should look unnamed, not look like the first one.
+ */
+#define DEV_NAME_MAX 64
+static char DEV_NAME[DEV_NAME_MAX];
+
+/* Restricted to ASCII [A-Za-z0-9 ._-]. Two reasons, both about the payload:
+ *   1. a `"` or `\` in the label would emit INVALID JSON, and HA discards
+ *      malformed discovery in silence — presenting as "the entities never
+ *      appeared", the exact failure the truncation guard downstream exists to
+ *      prevent. Sanitising here means no argv string can produce broken JSON.
+ *   2. ASCII-only makes truncation safe: a snprintf cut cannot land mid-UTF-8
+ *      sequence and hand HA a byte string it refuses to parse.
+ * Substitution is announced on stderr — a silently renamed device is how you end
+ * up debugging the wrong entity_id. */
+static void build_dev_name(const char *label)
+{
+    const char *src = (label && *label) ? label : MAC_FLAT;
+    char clean[DEV_NAME_MAX];
+    size_t j = 0;
+    int changed = 0;
+    for (size_t i = 0; src[i] && j + 1 < sizeof clean; i++) {
+        char c = src[i];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == ' ' || c == '.' ||
+                 c == '_' || c == '-';
+        if (!ok) { c = '-'; changed = 1; }
+        clean[j++] = c;
+    }
+    clean[j] = 0;
+    if (j == 0) { clean[0] = '-'; clean[1] = 0; changed = 1; }   /* never empty */
+    if (changed)
+        fprintf(stderr, "label sanitised to \"%s\" (only [A-Za-z0-9 ._-] survive; "
+                        "anything else would emit invalid discovery JSON, which HA "
+                        "drops without a word)\n", clean);
+    int need = snprintf(DEV_NAME, sizeof DEV_NAME, "iCam365 %s", clean);
+    if (need < 0 || (size_t)need >= sizeof DEV_NAME)
+        fprintf(stderr, "device name truncated to \"%s\" (label longer than %d) — "
+                        "HA will derive entity_ids from the TRUNCATED name\n",
+                DEV_NAME, DEV_NAME_MAX - 9);
 }
 
 /* ---- the clamp ---------------------------------------------------------- */
@@ -592,7 +659,7 @@ static void publish_discovery(int fd)
 {
     static char j[2048];
     int need = snprintf(j, sizeof j,
-      "{\"dev\":{\"ids\":\"icam365_%s\",\"name\":\"iCam365 .230\","
+      "{\"dev\":{\"ids\":\"icam365_%s\",\"name\":\"%s\","
       "\"cns\":[[\"mac\",\"%s\"]],\"mf\":\"EYEPLUS / iCam365\","
       "\"mdl\":\"Augentix HC1703L\"},"
       "\"o\":{\"name\":\"icam365-agent\",\"sw\":\"0.1\"},"
@@ -623,7 +690,7 @@ static void publish_discovery(int fd)
                    "\"unit_of_meas\":\"%%\",\"mode\":\"slider\","
                    "\"uniq_id\":\"icam365_%s_chime\"}"
       "}}",
-      MAC_FLAT, MAC_COLON, T_STATUS, T_BUTTON, MAC_FLAT,
+      MAC_FLAT, DEV_NAME, MAC_COLON, T_STATUS, T_BUTTON, MAC_FLAT,
       T_GAIN_SET, T_GAIN, GAIN_CEILING, MAC_FLAT, T_CAP, MAC_FLAT,
       T_UPTIME, MAC_FLAT,
       T_CHIME_SET, T_CHIME, MAC_FLAT);
@@ -631,9 +698,21 @@ static void publish_discovery(int fd)
      * returns the length it WANTED, so a buffer one component too small yields
      * invalid JSON that HA discards without a word: no entities appear, nothing
      * explains it, and the camera looks broken while the agent reports success.
-     * Currently ~870 of 2048 bytes, so there is room — but the next component added
-     * is exactly when this bites, and it would bite silently. Publishing nothing and
-     * saying so is strictly better than publishing half a device. */
+     * There is room — but the next component added is exactly when this bites, and
+     * it would bite silently. Publishing nothing and saying so is strictly better
+     * than publishing half a device.
+     *
+     * ⚠️ This comment used to say "~870 of 2048". MEASURED 2026-08-11 by capturing
+     *    the real PUBLISH frame: 1160 B with a short name, 1211 B worst case (a
+     *    maximum-length label). The old figure predated the chime component and had
+     *    drifted ~290 B low — a stale number in a comment about not overflowing is
+     *    the kind of thing that reads as reassurance while being evidence of nothing.
+     *
+     * The device name is now VARIABLE (argv label), which is what turns a static
+     * "there is room" into a runtime question. Safe on both counts: the name is
+     * hard-bounded at DEV_NAME_MAX, AND this check needs no adjusting however long
+     * the name grows, because snprintf returns the length it WANTED, not the length
+     * it wrote — so it measures the real payload, not the truncated one. */
     if (need < 0 || (size_t)need >= sizeof j) {
         fprintf(stderr, "discovery payload would need %d bytes but the buffer is "
                         "%u — NOT publishing truncated JSON. Grow j[] and rebuild; "
@@ -706,9 +785,24 @@ static void handle_message(int fd, const char *topic, const char *payload)
 int main(int argc, char **argv)
 {
     if (argc < 5) {
-        fprintf(stderr, "usage: %s <broker> <port> <user> <pass>\n", argv[0]);
+        fprintf(stderr,
+                "usage: %s <broker> <port> <user> <pass> [label]\n"
+                "  [label] names the HA device \"iCam365 <label>\" (entity_ids\n"
+                "  icam365_<label>_*). Omitted -> \"iCam365 <mac-flat>\". Quote a\n"
+                "  label containing spaces. Identity/topics are MAC-keyed either way.\n",
+                argv[0]);
         return 2;
     }
+    /* 🔴 A LABEL WITH AN UNQUOTED SPACE IS THE SILENT-WRONG-NAME CASE. `deploy-unit
+     * ... back door` arrives as argv[5]="back", argv[6]="door": the agent starts
+     * fine, HA shows "iCam365 back", and the entity_ids are wrong forever with
+     * nothing anywhere calling it a mistake. Refusing would kill a boot-hook start
+     * over a cosmetic string, so it runs — loudly. */
+    if (argc > 6)
+        fprintf(stderr, "⚠️  %d extra argument(s) after the label are IGNORED — if "
+                        "the label contains spaces it must be QUOTED, or only its "
+                        "first word becomes the device name\n", argc - 6);
+    const char *label = (argc >= 6) ? argv[5] : NULL;
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig); signal(SIGPIPE, SIG_IGN);
     /* 🔴 BOUNDED RETRY, BECAUSE THE ONE-SHOT VERSION MADE PERSISTENCE UNTESTABLE.
      *
@@ -749,6 +843,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "wlan0 appeared after %ds\n", tries * MAC_WAIT_S);
     }
     fprintf(stderr, "identity: %s\n", MAC_COLON);
+    /* AFTER read_mac(): the unlabelled fallback name is the MAC, so this cannot be
+     * hoisted above the identity wait without silently naming the device
+     * "iCam365 " on every pre-init boot. */
+    build_dev_name(label);
+    fprintf(stderr, "device name: \"%s\"%s\n", DEV_NAME,
+            label ? "" : "  (no label given — pass one to get readable entity_ids)");
     build_topics();
     setvbuf(stderr, NULL, _IOLBF, 0);
 
