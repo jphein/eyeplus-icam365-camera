@@ -196,7 +196,11 @@ OCTET_ID_SKIP = re.compile(
     #    background noise and then an ignored tool.
     r"^(?:sha|md|utf|base|rfc|iso|ipv|len|max|min|num|col|row|fig|step|part|"
     r"page|line|item|test|case|opus|gpt|llama|win|port|http|vs|err|code|"
-    r"status|note|ref|sec|pin|gpio|rev|ver|x|v)$", re.I)
+    r"status|note|ref|sec|pin|gpio|rev|ver|x|v|"
+    # Articles and prepositions: heading slugs turn "The 6.0 s point" into
+    # "the-60" once the period is stripped, so any numbered heading generates a
+    # steady WARN stream. Left unfixed, a rising count stops reading as signal.
+    r"the|a|an|of|in|at|to|on|by|for|and|or)$", re.I)
 
 # A PEM label table inside a binary is NOT a key. A real key has a base64 body
 # on the following line. This distinction was a live false positive.
