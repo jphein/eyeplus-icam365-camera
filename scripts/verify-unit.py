@@ -168,7 +168,26 @@ class HA:
         self.url, self.token, self._id, self.ws = url, token, 0, None
 
     async def __aenter__(self) -> "HA":
-        self.ws = await websockets.connect(self.url, max_size=None)
+        # 🔴 `proxy=None` — DIRECT, DELIBERATELY, IGNORING AMBIENT PROXY ENV.
+        #
+        # `websockets` >= 14 defaults to `proxy=True`, i.e. "obey HTTPS_PROXY". On the
+        # workstation this is run from, HTTPS_PROXY IS set and the HA host is NOT in
+        # NO_PROXY — so by default every connection here goes through a local proxy.
+        # MEASURED 2026-08-11: every verification run of this harness before this
+        # change did exactly that.
+        #
+        # It did not corrupt any PASS — a proxy that returns real HA JSON is relaying
+        # the truth, and the values were internally consistent. The damage is to the
+        # FAILURES: a proxied transport failure is equally consistent with "HA is
+        # down" and "the proxy is broken", and the response alone cannot separate
+        # them. A verification tool whose failures are uninterpretable has lost
+        # exactly the half that matters.
+        #
+        # 🔑 Same lesson as the ssh host-key defect, one layer up: it is not enough to
+        # know which CLIENT talks to the target — the client's own configuration is
+        # part of the measurement. So this tool pins its transport instead of
+        # inheriting one, and prints what it pinned.
+        self.ws = await websockets.connect(self.url, max_size=None, proxy=None)
         await self.ws.recv()                                   # auth_required
         await self.ws.send(json.dumps({"type": "auth",
                                        "access_token": self.token}))
@@ -709,8 +728,15 @@ async def main_async(args: argparse.Namespace) -> int:
     window_opened = time.time()
     try:
         async with HA(args.ha_ws, load_token(args.token_file)) as ha:
+            # State the transport, because an unstated one is the thing that made
+            # today's ssh defect invisible: the check and the program under test were
+            # using different clients and nobody said so.
+            proxied = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
             print(f"\nverifying icam365 unit {args.slug!r} "
-                  f"(mac {args.macflat}) — read-only\n")
+                  f"(mac {args.macflat}) — read-only")
+            print(f"transport: DIRECT websocket, proxy bypassed"
+                  + (f" (ignoring HTTPS_PROXY={proxied})" if proxied else "")
+                  + "\n")
             await stage_a_registry(ha, rep, args.slug, args.macflat)
             await stage_c_speaker(ha, rep, args.slug, args.ip)
             await stage_d_automation(ha, rep, args.slug)

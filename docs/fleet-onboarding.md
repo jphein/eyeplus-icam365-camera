@@ -472,6 +472,30 @@ program produced — never reconstruct the channel yourself.** A reconstruction 
 different client with different options, and it is biased toward passing, because whoever
 writes it knows which options are needed.
 
+**5. 🔴 Never use a PROXIED transport as a reachability probe — and check whether yours
+is one.** On this workstation `HTTPS_PROXY` is set and internal hosts are **not** in
+`NO_PROXY`, so anything that honours proxy environment silently routes through a local
+proxy. An HTTP `502` or timeout then means *"the proxy could not reach the target"*, which
+is equally consistent with **the target being down** and **the proxy being broken** — the
+response cannot separate them. It has already produced a wrong-looking reading on a camera
+CGI, where a `502` was read as one data point for "the camera is down"; it happened to be
+right, but only because ARP and ping from two vantages had already settled it.
+
+⚠️ **This harness was itself affected, which is why the note is here rather than in
+someone else's file.** `websockets` ≥ 14 defaults to `proxy=True`, so **every verification
+run before 2026-08-11 went through the proxy.** That corrupted no `PASS` — a proxy
+relaying real HA JSON relays the truth, and the values were internally consistent — but it
+made every possible *failure* uninterpretable, and a verifier whose failures cannot be
+read has lost the half that matters. It now pins `proxy=None` and **prints the transport
+it pinned**, because an unstated transport is precisely what made the ssh defect above
+invisible: the check and the program under test were using different clients, and nothing
+said so.
+
+⇒ **Pin your transport; do not inherit one.** For genuine reachability, use the unproxied
+primitives in increasing strength: **ARP presence → ping → ssh `:2222`**. 🔴 And never
+`echo > /dev/tcp/host/port` against a vendor port — that connects *and writes a newline*,
+which has already de-provisioned a device on this network.
+
 ### What the harness cannot settle
 
 🔴 **Emission.** Whether sound left the speaker is decidable only by an ear in the room.
