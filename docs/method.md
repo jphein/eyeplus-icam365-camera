@@ -1452,6 +1452,88 @@ line, check it twice.** Not because good endings are false, but because **the pu
 mechanism rather than a lapse**, and it operates hardest exactly when the work is nearly done and
 the appetite for one more check is lowest.
 
+### ⚠️ …and the mirror: an ALARMING reading gets no free pass either
+
+The rule above says *check hardest where the result would be satisfying.* **The same pull operates
+with the opposite sign.**
+
+**Worked case.** A timing observation — *the caller's wait saturates at a ceiling* — was published as
+*"audio beyond that point is not played, so replies are cut off mid-sentence."* **It was reported
+upward as a live product defect and reached the end user before it was disproved.** The device was
+in fact still playing; **only the report saturates.**
+
+🔑 **A serious-sounding finding is compelling in the same way a tidy ending is** — it feels urgent,
+it feels like diligence to escalate it, **and neither feeling is evidence.** ⚠️ *"I didn't check the
+alarming reading as hard as I'd have checked a reassuring one"* is the same bias with the sign
+flipped, and it is the more expensive direction: **a false reassurance sits quietly; a false alarm
+spends other people's attention immediately.**
+
+✅ **And the same discipline applies to the correction.** *"No speech is lost"* became the
+comfortable reading the moment the alarm was withdrawn — so it earns the scepticism the alarm should
+have had. **What was actually established was narrower than the relief it produced.** 🔑 **Do not fix
+an over-claim with an under-claim pointing the other way.**
+
+> ### 🔴 The reviewer verified the arithmetic and not the SEMANTICS — and that made it worse
+>
+> The false alarm was flagged for a second reader, **and the second reader confirmed it** — checking
+> the numbers, agreeing, and escalating the language to *"decisively."*
+>
+> **The arithmetic was correct. The question never asked was what the quantity measured.** The
+> reading was the *caller's wait*, not *device occupancy* — and the floor argument needs the second.
+>
+> 🔴 **A second reader who agrees adds confidence without adding evidence. That is worse than no
+> second reader, because the claim now travels with two names on it** and the next person has no
+> reason to look again. ⚠️ **A reviewer who checks the arithmetic and not the semantics has ratified
+> nothing and signalled everything.**
+>
+> ✅ **So the gate question is not "do these numbers add up" but "what are these numbers OF."** Every
+> failure in this section reduces to the second question going unasked — cross-vantage, mixed
+> populations, mixed clips, a saturating channel. **Four times, by the person who had named the
+> failure mode three times already.**
+>
+> ### ⚠️ The tell that was sitting in the data: **repeated identical values ARE a saturation signature**
+>
+> | audio | reported |
+> |---|---|
+> | 4.0 s | 7.90 |
+> | 5.0 s | **8.02** |
+> | 6.0 s | **8.02** |
+> | 12.0 s | **8.02** |
+>
+> **Three of four points identical to two decimals while the input varies 2.4×.** 🔑 **That is not
+> three measurements of a constant — it is one measurement of a ceiling, repeated.** They carried
+> **one bit** between them, and were treated as three independent data.
+>
+> ✅ **Generalisable check: if varying the input stops varying the output, you are measuring the
+> instrument's limit, not the phenomenon.** Same family as *[a scan that finds nothing in a populated
+> corpus](#-the-checker-is-code-too--and-an-ad-hoc-one-is-unverified-code-carrying-authority)* — **the
+> data is telling you about the apparatus, and it reads exactly like a result.**
+
+### ⚠️ An inconclusive test should DOWNGRADE a claim, not be routed around
+
+**Worked case.** The right experiment was identified, run, and returned an inconclusive result — the
+instrument turned out to be measuring the room. **A different measurement was then allowed to carry
+the conclusion anyway.**
+
+🔑 **An inconclusive result is information about your confidence, not an obstacle to it.** Routing
+around it converts *"we don't know"* into *"we know by another path"* **while the original
+uncertainty is still live** — and the replacement evidence rarely covers the same question, or the
+first test would not have been chosen.
+
+### ⚠️ A retraction that later earns a cause: the cause is a separate act, not a reward
+
+When a retracted claim is later explained, it is tempting to read the sequence as *retracting
+carefully tends to produce explanations.* **It does not.**
+
+**Worked case.** Two retractions stood on their own evidence and would have stood unexplained
+indefinitely. **The mechanism arrived because someone ran a wider measurement than either retraction
+required** — a separate act, at a separate time, that could equally not have happened.
+
+⚠️ **And the sequel makes the point twice: the "cause" was itself retracted a few hours later.**
+🔑 **So the narrative *"we retracted honestly and were rewarded with understanding"* is available,
+satisfying, and false.** Retracting well leaves you with **an honest gap** — which is the correct
+outcome and the whole of it. **Anything that fills the gap is new work.**
+
 > ## 🔑 The through-line: **a different reader, or a different mechanism. Attention is not a third option.**
 >
 > Across **fifteen findings** in one session, on two files, by three people — **every catch came
