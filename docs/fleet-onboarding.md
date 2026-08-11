@@ -302,9 +302,54 @@ it asks a human to do is press the button.
 | **D** tap automation | present and **enabled** | `off` — which is the shape of a YAML error, since HA *disables* a rejected automation rather than degrading it |
 | **E** error ring | HA's own errors for this unit | reports ERROR entries; **refuses to claim clean** when the ring is saturated |
 | **F** tap | the press reached HA and the automation fired | timestamp never advances (never arrived) or advances while the automation does not (arrived and was **rejected** by the tap guard) |
+| **H** command round trip | ⚠️ *opt-in, `--roundtrip`* — the **HA → camera** direction | no echo: the command path is dead and **neither side reports it** |
 | **G** ear | 🔴 **emission** | a human says no |
 
-### 🔴 Three traps built into the harness on purpose
+### 🔴 The governing rule: evidence comes from the SUBSCRIBER side
+
+**MEASURED (task #8): a denied or dropped MQTT publish is invisible to the publisher.**
+These topics are QoS 0, so there is no acknowledgement to withhold — the broker simply
+does not deliver and the client's send succeeds.
+
+⇒ **The camera agent cannot detect its own broker or ACL misconfiguration.** It
+publishes, exits 0, logs *"published"*, and reports healthy while HA receives nothing.
+So none of the following is admissible evidence that a unit works, and the harness uses
+none of them:
+
+```
+✗ the agent's exit code          ✗ ps showing the agent alive
+✗ the agent's own stderr/log     ✗ "published OK" from anywhere on-camera
+✗ a retained value that may predate the current process
+```
+
+This holds *today*, while the agent still authenticates as HA's own account and every
+grant succeeds — because it describes what a future broker or ACL change would look
+like: silent, on the side that reports success. It is the repo's verify-effects law in
+MQTT form.
+
+🔑 **The invisibility is bidirectional, and that is the part worth building for.** HA's
+publishes to the camera's `.../set` topics are *also* QoS 0, so `number.set_value`
+returns success whether or not the camera ever receives the command. For that direction
+**the subscriber is the camera**, whose only observable is the value it echoes back.
+Neither end can see the failure from its own side.
+
+⇒ the atom of verification here is not a publish and not a read but a **round trip** —
+stage `H`, `--roundtrip`. It writes the gain value **already in force** (one `amixer`
+call to the same value: no loudness change, nothing rendered, nothing stored) and waits
+for the agent's echo, exercising HA → broker → camera → mixer → broker → HA.
+
+⚠️ **Opt-in, because it writes.** A verifier that mutates by default is one nobody dares
+run on a working unit, and on this camera the loudness knob has a siren at the top of
+it. It refuses rather than writes when the gain reads `unknown` (no safe no-op exists —
+and an `unknown` gain is itself the documented post-reboot state), and **fails loudly**
+when the reported gain is *above* the agent's ceiling, because there the "no-op" would
+be clamped and would silently change the loudness. That case is not a skip; it is what a
+camera looks like after a reboot has reset the mixer.
+
+⚠️ Note stage `B` can PASS while `H` fails: publishing and subscribing are **separate
+grants**, so an agent can be visibly alive and deaf.
+
+### 🔴 Three more traps built into the harness on purpose
 
 **1. Availability is not aliveness.** The agent's `online` is published **retained**, and
 a Last Will is armed only by a CONNECT — so a dead agent leaves `online` behind and an
@@ -367,6 +412,14 @@ until HA finishes booting. It chimes and does nothing, indistinguishable from a 
 a unit that is *not* deployed, every stage reports the bad thing; run against the working
 reference unit, every stage passes. A verifier that has only ever been pointed at working
 hardware has demonstrated nothing.
+
+⚠️ **One path is UNRUN and says so here rather than being discovered later: stage H's
+happy path.** Its refusal branch is exercised (against a unit with no gain entity, where
+it declines without writing) and its service-call shape is verified against live HA on an
+inert target — but no echo has ever been observed by this tool, because observing one
+requires writing to a real camera. Exercise it in the first apply window, on a unit
+already confirmed working by the other stages, and treat a `FAIL` there as *possibly the
+stage's own bug* until it has succeeded once.
 
 ---
 

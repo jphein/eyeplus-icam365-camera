@@ -39,6 +39,35 @@ convince yourself the stage can produce it.
    HA's in-memory ring. Stage E uses it, with its own limits stated.
 
 ═══════════════════════════════════════════════════════════════════════════════
+🔴 EVIDENCE MUST COME FROM THE SUBSCRIBER SIDE — MQTT QoS 0 HAS NO ACK
+═══════════════════════════════════════════════════════════════════════════════
+
+Measured during the broker investigation (task #8): **a denied or dropped publish is
+invisible to the publisher.** These topics are QoS 0, so there is no acknowledgement
+to withhold — the broker simply does not deliver, and the client's `send()` succeeds.
+
+⇒ **The camera agent cannot detect its own broker or ACL misconfiguration.** It
+  publishes, exits 0, logs "published", and reports healthy while HA receives
+  nothing. So the following are FORBIDDEN as evidence in this file, and none of them
+  is used:
+
+      ✗ the agent's exit code            ✗ `ps` showing the agent alive
+      ✗ the agent's own stderr/log       ✗ "published OK" from anywhere on-camera
+      ✗ a retained value that may predate the current process
+
+  Every stage below reads what **HA actually received** instead. This is the repo's
+  verify-effects law in MQTT form, and it holds even while the agent still uses HA's
+  own broker account: any future ACL or broker change would fail exactly this way —
+  silently, on the side that reports success.
+
+🔑 **AND THE INVISIBILITY IS BIDIRECTIONAL, which is the part worth building for.**
+  The mirror of Lucid's finding: HA's publishes to the camera's `.../set` topics are
+  *also* QoS 0, so `number.set_value` returns success whether or not the camera ever
+  receives the command. For that direction the subscriber IS the camera, and its only
+  observable is the state it echoes back. So the atom of verification here is not a
+  publish and not a read — it is a **round trip**, which is stage H.
+
+═══════════════════════════════════════════════════════════════════════════════
 WHAT THIS CAN AND CANNOT SETTLE
 ═══════════════════════════════════════════════════════════════════════════════
 
@@ -240,6 +269,12 @@ async def stage_b_control_plane(ha: HA, rep: Report, slug: str,
     The discriminating instrument is the uptime counter MOVING. Says the bad
     thing when: the sensor is unavailable/unknown, or the value does not increase
     across a window longer than the 60 s heartbeat.
+
+    🔴 THIS IS A SUBSCRIBER-SIDE CHECK ON PURPOSE — do not "strengthen" it with an
+       ssh `ps` or the agent's own log. QoS 0 has no ack, so a live agent whose
+       publishes are being dropped by the broker looks perfectly healthy from the
+       camera and delivers nothing to HA. A process check would turn this stage
+       from the one thing that detects that into a check that hides it.
     """
     eid = f"sensor.icam365_{slug}_uptime"
     first = await _state(ha, eid)
@@ -467,6 +502,85 @@ async def stage_f_tap(ha: HA, rep: Report, slug: str, timeout_s: float) -> None:
             f"is the suspect, not the button.")
 
 
+async def stage_h_roundtrip(ha: HA, rep: Report, slug: str,
+                            timeout_s: float = 20.0) -> None:
+    """H — the COMMAND path, proven by round trip. Opt-in: this stage WRITES.
+
+    🔴 THE ONLY CHECK THAT CAN DETECT A DEAD COMMAND PATH. HA's publish to
+       `icam365/<mac>/gain/set` is QoS 0, so `number.set_value` reports success
+       whether or not the camera ever receives it — the mirror of the finding that
+       the camera cannot detect its own dropped publishes. Neither end can see the
+       failure from its own side; only the echo crosses it.
+
+    The agent echoes the APPLIED value on the state topic after every `/set`
+    (unconditionally for gain — the chime echo is skipped when its source clip is
+    missing, which is why gain is the probe). So a write of the value the entity
+    ALREADY HOLDS is a no-op at the hardware and still exercises the whole loop:
+    HA → broker → camera → mixer → broker → HA.
+
+    ⚠️ WHY OPT-IN RATHER THAN DEFAULT: it is a write. One `amixer` call to the
+       value already in force — no loudness change, nothing rendered, nothing
+       stored — but a verifier that mutates by default is a verifier nobody dares
+       run on a working unit, and on this camera the loudness knob is the one with
+       a siren at the top of it.
+
+    Says the bad thing when: the echo never arrives (command path dead in a way
+    neither side reports), or the reported gain is above the agent's own ceiling —
+    in which case writing it back would be silently CLAMPED, i.e. the "no-op"
+    would change the loudness. That case is a real finding, not a skip: it is what
+    a camera looks like after a reboot has reset the mixer.
+    """
+    eid = f"number.icam365_{slug}_speaker_gain"
+    st = await _state(ha, eid)
+    if st is None or st["state"] in ("unknown", "unavailable", ""):
+        rep.add("H command round trip", INCONCLUSIVE,
+                f"{eid} is {st['state'] if st else 'absent'} — no current value, so "
+                f"there is no safe no-op to write. (An `unknown` gain is itself the "
+                f"documented post-reboot state: the entity cannot report a value the "
+                f"agent never published.)")
+        return
+    try:
+        value = int(float(st["state"]))
+    except ValueError:
+        rep.add("H command round trip", INCONCLUSIVE,
+                f"{eid} = {st['state']!r}, not numeric")
+        return
+
+    ceiling = st["attributes"].get("max")
+    if isinstance(ceiling, (int, float)) and value > ceiling:
+        rep.add("H command round trip", FAIL,
+                f"{eid} reports {value}, ABOVE the agent's ceiling {ceiling:.0f} — "
+                f"writing it back would be clamped, so the 'no-op' would change the "
+                f"loudness. This is the post-reboot mixer state; fix the gain first, "
+                f"then re-run.")
+        return
+
+    before = st["last_updated"]
+    await ha.cmd({"type": "call_service", "domain": "number",
+                  "service": "set_value", "target": {"entity_id": eid},
+                  "service_data": {"value": value}})
+    print(f"   … wrote gain {value} (the value already in force) — waiting for the "
+          f"camera's echo", flush=True)
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        await asyncio.sleep(2)
+        now = await _state(ha, eid)
+        if now and now["last_updated"] != before:
+            rep.add("H command round trip", PASS,
+                    f"echo received ({now['state']}) — HA → broker → camera → mixer "
+                    f"→ broker → HA is live in BOTH directions")
+            return
+
+    rep.add("H command round trip", FAIL,
+            f"no echo in {timeout_s:.0f}s. HA accepted the publish (QoS 0 always "
+            f"succeeds) and the camera never answered: the command path is dead and "
+            f"NEITHER side reports it. Suspects, in order — the agent's subscribe was "
+            f"denied or never issued; the broker dropped the publish; the agent is "
+            f"alive but wedged. Note stage B can PASS while this fails: publishing "
+            f"and subscribing are separate grants.")
+
+
 def stage_g_ear(rep: Report, assume_no_human: bool) -> None:
     """G — the only instrument that can decide EMISSION.
 
@@ -531,6 +645,8 @@ async def main_async(args: argparse.Namespace) -> int:
             await stage_c_speaker(ha, rep, args.slug, args.ip)
             await stage_d_automation(ha, rep, args.slug)
             await stage_b_control_plane(ha, rep, args.slug, args.settle)
+            if args.roundtrip:
+                await stage_h_roundtrip(ha, rep, args.slug)
             if not args.no_tap:
                 await stage_f_tap(ha, rep, args.slug, args.tap_timeout)
             await stage_e_errors(ha, rep, args.slug, window_opened)
@@ -578,6 +694,13 @@ def main() -> int:
                     help=f"seconds to watch the heartbeat (default "
                          f"{DEFAULT_SETTLE_S:.0f}; the agent publishes every 60)")
     ap.add_argument("--tap-timeout", type=float, default=120.0)
+    ap.add_argument("--roundtrip", action="store_true",
+                    help="add stage H: prove the COMMAND path by writing the gain "
+                         "value already in force and waiting for the camera's echo. "
+                         "⚠️ This WRITES (one amixer call to the same value, no "
+                         "loudness change) — it is the only check that can detect a "
+                         "dead HA→camera path, because that publish is QoS 0 and "
+                         "reports success either way.")
     ap.add_argument("--no-tap", action="store_true",
                     help="skip the physical-tap stages (F and G). ⚠️ The result is "
                          "then INCONCLUSIVE about the thing the unit is FOR.")
