@@ -122,9 +122,19 @@ DRY="[dry-run] "
 [ "$COMMIT" = 1 ] && DRY=""
 
 # ---- transport ------------------------------------------------------------
+# 🔑 THE UNION OF BOTH CLIENTS' REQUIREMENTS, and deliberately not two lists.
+#    Katana reaches these units with an RSA key and needs PubkeyAcceptedKeyTypes and
+#    HostKeyAlgorithms to include ssh-rsa; HA Core reaches the SAME units with its
+#    own ECDSA key and needs ecdsa-sha2-nistp256 plus MACs=+hmac-sha2-256 (the
+#    camera's dropbear is a hardened peer two ways). Offering an extra algorithm
+#    costs nothing; maintaining two option lists costs a deploy that works from one
+#    host and mysteriously does not from the other. Identical list in
+#    scripts/deploy-agent.sh — change one, change both.
 SSH_OPTS=(-p "$CAM_PORT" -o ConnectTimeout=8 -o BatchMode=yes
           -o StrictHostKeyChecking=accept-new
-          -o HostKeyAlgorithms=+ecdsa-sha2-nistp256 -o MACs=+hmac-sha2-256)
+          -o PubkeyAcceptedKeyTypes=+ssh-rsa
+          -o HostKeyAlgorithms=+ssh-rsa,ecdsa-sha2-nistp256
+          -o MACs=+hmac-sha2-256)
 
 # cam_sh <command> — run a shell command ON THE CAMERA.
 cam_sh() {

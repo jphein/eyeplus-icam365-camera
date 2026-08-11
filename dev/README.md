@@ -235,7 +235,15 @@ ps | grep '[i]cam365_mqtt'
 
 # 2. Restart it. Credentials are passed as ARGV, fetched in-session, and never written
 #    to this repo or to the camera.
-( /tmp/icam365_mqtt_agent <broker> <port> <user> <pass> \
+# 🔴 THE 5th ARGUMENT IS NOT OPTIONAL IN PRACTICE. It is the device LABEL, and HA
+#    derives entity_ids from the device name it produces. Omit it here and .230 comes
+#    back named "iCam365 <mac>" instead of "iCam365 .230". Nothing breaks in the
+#    moment — HA fixes entity_id at registration and does not re-derive it on rename —
+#    which is precisely why this is dangerous: the damage is deferred to whoever next
+#    deletes and re-adds the device, at which point every id regenerates and the
+#    fail-closed staleness automation alerts forever about sensor.icam365_230_uptime,
+#    a sensor that no longer exists. For .230 the preserving label is the literal `.230`.
+( /tmp/icam365_mqtt_agent <broker> <port> <user> <pass> <label> \
   </dev/null >>/tmp/icam365-agent.log 2>&1 & )
 
 # 3. Verify by EFFECT, not by the absence of an error: the agent publishes `online`
@@ -271,11 +279,24 @@ the recipe. That same missing-applet list also names `pidof`, which is why the b
 |---|---|
 | **`nohup` AND `setsid` are both absent** | ❌ this page used to say `nohup` "IS present". `busybox --list` on the 57.x unit shows **neither**. `nohup` fails at runtime with `applet not found` — the dangling-symlink pattern this page documents two sections up. Detach with the subshell form above, or `start-stop-daemon`, which IS compiled in. |
 | **`/tmp` is tmpfs** | after a reboot the binary is GONE, not merely stopped. Step 2 fails with "not found" and reads like a path error. Re-push the binary first. |
-| **the clips are gone too** | `/tmp/ha-tts/ack.wav` and `nope.wav` vanish with the same reboot. The tap still works and the local beep silently does not, which reads to the person standing there as a **dead button**. |
+| **the clips are gone too** | `/tmp/ha-tts/ack_full.wav`, `ack.wav` and `nope.wav` vanish with the same reboot. The tap still works and the local beep silently does not, which reads to the person standing there as a **dead button**. |
 
-🔑 So after a **reboot** the recovery is three artefacts, not one — binary, ack clip, nope
-clip — which is exactly why the staged boot hook stages all three. After a **crash**, only
-step 2 is needed, because tmpfs still holds them.
+🔑 So after a **reboot** the recovery is **four** artefacts, not one — binary, `ack_full.wav`,
+`ack.wav`, `nope.wav`. After a **crash**, only step 2 is needed, because tmpfs still holds them.
+
+⚠️ **CORRECTED 2026-08-11: this said THREE, and the boot hook staged three.** The missing one
+was `ack_full.wav`, which is not a clip the agent plays — it is the **source** the agent
+rescales `ack.wav` from at the retained chime percentage. Restore the two outputs without the
+source and `chime_apply()` fopen()s a missing file, returns −1 and skips the retained publish:
+the chime slider goes blank and the level is lost. That exact bug was diagnosed once already
+and "fixed" by staging the asset into `/tmp` — which a reboot wipes, so it was scheduled to
+return on every power cut. **A derived file and its source are not interchangeable just
+because both live in the same directory.**
+
+🔑 **Prefer `scripts/deploy-agent.sh`** over doing this by hand — it recovers the running
+agent's argv (so no credential is fetched or typed), refuses to rename a live device, refuses
+to guess when two agents are running, and refreshes the persistent store so the next reboot
+brings back the binary you just deployed rather than the previous one.
 
 ## What's here
 
