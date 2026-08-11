@@ -100,7 +100,27 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO/dev/build/icam365_mqtt_agent"
 STORE="${ICAM_STORE:-/bak/icam365}"
-HOOK="${ICAM_HOOK:-/home/custom_pre_init.sh}"
+# 🔴 NO DEFAULT. EMPTY MEANS "deploy-camera.sh MUST PROVE IT".
+#
+#    This line used to read `${ICAM_HOOK:-/home/custom_pre_init.sh}` and that was a
+#    latent disaster, caught minutes before a live window. deploy-camera.sh refuses
+#    to edit a boot hook it cannot prove the vendor chain sources — it greps the
+#    vendor scripts and aborts rather than guess — but that discovery only runs when
+#    ICAM_HOOK is EMPTY. This script always passed a value, so routing a deploy
+#    through here UNCONDITIONALLY SUPPRESSED THAT PROOF and substituted a guess.
+#
+#    The guess was also wrong for the first unit it would have met: the wall's
+#    /bak/start.sh:67 sources /bak/custom_pre_init.sh, measured. So a wall deploy
+#    would have installed the hook to /home, reported success, and produced a camera
+#    that never comes back after a reboot — the precise silent failure the guard in
+#    deploy-camera.sh exists to prevent, delivered by the convenience wrapper in
+#    front of it.
+#
+# 🔑 A wrapper that supplies a default for its callee's safety check does not
+#    inherit the safety check — it disables it, and it looks like it is being
+#    helpful while doing so. The default is the whole defect; there is nothing wrong
+#    with the guard.
+HOOK="${ICAM_HOOK:-}"
 
 # One canonical way to reach a camera. deploy-camera.sh carries the same list;
 # if you change one, change both — or better, merge these two scripts, which are
@@ -183,7 +203,7 @@ say "3. First deploy — persistent store, boot hook, then start"
   #    staging is how a camera ends up running a binary nobody can account for.
   ARGS=("$LABEL" "$CAM" --label "$LABEL")
   [ "$COMMIT" = 1 ] && ARGS+=(--verify-run)
-  echo "  ${DRY}delegating to deploy-camera.sh (store $STORE, hook $HOOK)"
+  echo "  ${DRY}delegating to deploy-camera.sh (store $STORE, hook ${HOOK:-<deploy-camera.sh will PROVE it from the vendor boot chain>})"
   MQTT_HOST="$MQTT_HOST" MQTT_PORT="${MQTT_PORT:-1883}" \
   MQTT_USER="$MQTT_USER" MQTT_PASS="$MQTT_PASS" \
   ICAM_STORE="$STORE" ICAM_HOOK="$HOOK" \
