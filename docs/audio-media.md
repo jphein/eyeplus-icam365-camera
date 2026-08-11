@@ -127,6 +127,81 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > ✅ **So `b ≈ 1.7` survives on clean, span-3× data** — but see immediately below: **an independent
 > device-side vantage now exists, and it disagrees.**
 
+> # 🔴 SOLVED 2026-08-10 — the `playaudio` CALL caps at ~8.0 s (playback does not)
+>
+> | clip | hold | hold − clip | marginal |
+> |---|---|---|---|
+> | 0.2 s | 1.475 | +1.275 | — |
+> | 1.0 s | 2.710 | +1.710 | +1.54 |
+> | 3.0 s | 6.205 | +3.205 | +1.75 |
+> | 4.0 s | 7.90 | +3.90 | +1.70 |
+> | 5.0 s | 8.02 | +3.02 | **+0.12** |
+> | 6.0 s | 8.02 | +2.02 | **0.00** |
+> | **12.0 s** | **8.02** | 🔴 **−3.98** | **0.00** |
+>
+> 🔑 **The measured hold saturates at ≈8.02 s. A 12-second clip returns in exactly the same time as a
+> 6-second one.** The boundary is **4.073 s of audio**, predicted by the sub-cap fit
+> `hold ≈ 1.08 + 1.70 × audio` and confirmed either side (**3.9 s → 7.86 s**, **4.1 s → 8.02 s**).
+> **[M]**, measured directly — no extrapolation.
+>
+> ⚠️ **"Hold" here means how long the CALLER waits, which is not the same as how long the device
+> plays** — see the correction below. Conflating those two produced a false product-defect report.
+>
+> ## 🔴 CORRECTED — the CALL is capped, the PLAYBACK is not. **No speech is lost.**
+>
+> An earlier version of this section concluded *"audio beyond ~4 s is not played, so replies are cut
+> off mid-sentence."* **That inference was wrong.** The disproof: **[M]**
+>
+> | 0.2 s clip issued… | takes |
+> |---|---|
+> | on an **idle** device | **1.46 s** |
+> | **immediately after the 12 s call returned** | **8.02 s** |
+>
+> 🔑 **Had playback stopped at the cap, the device would have been free and the short clip would have
+> taken 1.46 s. It blocked instead** — the device is still busy after the call returns, and the
+> second call queues on [the play semaphore](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap)
+> exactly as the binary predicts.
+>
+> ⇒ ✅ **`playaudio`'s CALL saturates at ~8.02 s. Playback continues past it.**
+>
+> ### The real consequence — smaller, and different in kind
+>
+> **Above ~4 s of audio the caller is told "done" while the speaker is still going.** That gives:
+> * 🔴 **overlap risk** — a following call is issued into a still-busy device (it *queues*, it does
+>   not fail)
+> * 🔴 **an unreliable completion signal** — ⚠️ **this conditions the "key on observed completion"
+>   recommendation elsewhere on this page: the observation is only truthful below ~4 s of audio.**
+>
+> ⚠️ **And what is strictly established is narrower than "no speech is lost":** the device *remains
+> busy* after the call returns, which refutes *"playback stops at the cap."* **It does not
+> independently establish that the full audio is rendered.** There is no longer evidence *for*
+> truncation — but 🔑 *"nothing is lost"* is the comfortable reading here, and it earns the same
+> scepticism the alarming one should have had. **An ear on one long clip settles it.**
+>
+> ### ✅ And this is where the duration floor actually applies
+>
+> At 12 s the hold is **shorter than the clip** — `overhead = −3.98 s`. **A device cannot play 12 s
+> of audio in 8.02 s** unless it plays faster than real time, **and the linear region rules that out**
+> (marginal ≈1.7, i.e. *slower* than real time throughout). ⇒ **Truncation, decisively.**
+>
+> 🔑 **The floor argument was valid — and it yields a DISJUNCTION, which is where the error was.**
+> A reported hold of 8.02 s for 12 s of audio means **either the audio was incomplete, or the report
+> is untruthful.** Those are the only options, and the argument cannot choose between them.
+>
+> 🔴 **The published claim collapsed that disjunction to the first branch without warrant.** The
+> measurement above shows it is the **second**: the device stays busy after the call returns, so
+> **the report saturates while playback continues.**
+>
+> ⚠️ **This is a distinct failure from an invalid argument** — the reasoning was sound and the
+> conclusion still wrong, because *a valid argument that yields "A or B" gives no licence to publish
+> A.* ✅ **When an argument produces a disjunction, publish the disjunction** — it is usually still
+> actionable (*"one of these two things is wrong, and here is the test that separates them"*), and it
+> does not have to be retracted when the other branch turns out to be the live one.
+>
+> ⚠️ Separately: its earlier use on the *slope* was wrong for a different reason — **the floor
+> constrains the level, not the derivative** — and being vindicated on the level does not
+> retroactively validate that version.
+
 > # 🔴 RETRACTED 2026-08-10 (later) — the fixed-hold conclusion did NOT survive a wider span
 >
 > **The section immediately below is wrong and is kept only as the worked case.** A wide-span
@@ -185,6 +260,22 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > the LEVEL, not the SLOPE.** And it mattered because the impossibility framing was **more
 > persuasive than the evidence supports** — *a claim strong enough that its collapse takes the true
 > part down with it.* **The localisation is correct; only the reason for it needed replacing.**
+>
+> ### ⚠️ Postscript: the wrong argument pointed at the right test — and that is a hazard, not a technique
+>
+> The refuted *"impossible"* framing is what turned *"unexplained, wants understanding"* into *"one
+> specific clip is not playing in full"* — and **the decisive experiment followed immediately from
+> that: if there is a cap, a longer clip holds the same.** It did.
+>
+> ⚠️ **But the corrected version pointed at the same clip and the same test** — *overhead dropped
+> where every model predicts growth → check that clip, duration first.* **Nothing actionable was
+> lost in the retraction.** So the useful property was **specificity, not strength.**
+>
+> 🔴 **Recorded because the tempting lesson here is the wrong one.** *"The over-claim got us there
+> faster"* generalises to **over-claim more**, and the evidence does not support it: a claim being
+> *acted on sooner because it sounds more urgent* is [an effect on the
+> reader](method.md), independent of whether it is true. ✅ **Make claims specific. Strength is not
+> the same lever, and it is the one that fails silently.**
 
 > ### ❌ SUPERSEDED — the fixed-hold reading (kept as the worked case)
 >
