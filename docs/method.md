@@ -1430,6 +1430,28 @@ someone else and not in themselves.** That is why this is a checklist and not a 
 > **The problem was never using someone else's numbers. It was not asking where they came from**,
 > which gate 1 already covers.
 
+### ⚠️ Check hardest where the result would be satisfying
+
+Every other failure catalogued here came from **evidence being misread** — a mixed population, a
+narrow span, a misattributed channel. **This one came from the shape of the story.**
+
+**Worked case.** A count was being closed: *fifteen findings, none caught by its author.* One case
+looked like an exception, and the exception was **written up and nearly published** — until it turned
+out the "unprompted" catch had in fact been prompted, **by a question sitting in the author's own
+outbox.**
+
+🔑 ***"Fifteen findings, none by the author — except this one"* is a better story than *"fifteen,
+none, including this one."* The better story was the false one.**
+
+⚠️ **And narrative pressure has no error bar to inspect.** You can interrogate a number's
+provenance, its span, its population. **You cannot interrogate the appeal of an ending** — it does
+not present as evidence at all, so none of the gates above fire on it.
+
+✅ **The only tell available is the satisfaction itself: if a conclusion would make a good closing
+line, check it twice.** Not because good endings are false, but because **the pull toward them is a
+mechanism rather than a lapse**, and it operates hardest exactly when the work is nearly done and
+the appetite for one more check is lowest.
+
 > ## 🔑 The through-line: **a different reader, or a different mechanism. Attention is not a third option.**
 >
 > Across **fifteen findings** in one session, on two files, by three people — **every catch came
