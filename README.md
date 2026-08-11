@@ -22,7 +22,7 @@ Six independent confirmations, all measured:
 | What it said | What was true |
 |---|---|
 | `POST /setwifi` → `200 OK` | Config **lost at the next power cycle** — the camera returned to AP mode |
-| `POST /setwifi` → `200 OK` **to a camera already on WiFi** | **Nothing happened at all** — no reboot, no re-association, still on the old network minutes later. [The same request is honoured in AP mode and ignored in station mode.](docs/provisioning.md#-setwifi-means-different-things-in-ap-mode-and-station-mode) |
+| `POST /setwifi` → `200 OK` **to a camera already on WiFi** | **Nothing happened at all** — no reboot, no re-association, still on the old network minutes later. [The same request is honoured in AP mode and ignored in station mode.](docs/provisioning.md#️-setwifi-means-different-things-in-ap-mode-and-station-mode--57x-m-47x-unmeasured) |
 | `SystemReboot` → `Rebooting in 90 seconds` | **Never rebooted.** Served snapshots for 5.5 min; DHCP lease timestamp unchanged |
 | `/ptzctrl?act=99` → `200 OK` | `99` is **not a valid action code** |
 | ONVIF `GetProfiles` → `H264` | Both streams are **H.265** (`ffprobe`, and the SDP says `H265/90000`) |
@@ -1238,7 +1238,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 ```
 
 > ⚠️ **Do not port-scan these to discover them.** `nmap` sweeps are
-> [demonstrably unreliable here](docs/vendor-api.md#-nmap-is-unreliable-against-these-cameras) —
+> [demonstrably unreliable here](docs/vendor-api.md#️-nmap-is-unreliable-against-these-cameras) —
 > one full sweep missed ports 80 and 554 while they were actively in use. Probe named ports and
 > confirm by connecting.
 

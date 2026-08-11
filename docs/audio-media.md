@@ -79,7 +79,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > **Three inputs that much of the timing analysis below rests on have been refuted or re-sourced.**
 > This block is the single place their status is stated; **where the text below disagrees with this
 > block, this block wins.** *(Stating it once rather than patching fifteen sites is deliberate — the
-> [find-every-consumer rule](#requirement-3-shown-from-both-directions) failed twice on this page
+> [find-every-consumer rule](#-the-experiment-that-closes-it--three-requirements-each-found-the-hard-way) failed twice on this page
 > when applied by hand.)*
 >
 > | input | status |
@@ -159,7 +159,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 >
 > 🔑 **Had playback stopped at the cap, the device would have been free and the short clip would have
 > taken 1.46 s. It blocked instead** — the device is still busy after the call returns, and the
-> second call queues on [the play semaphore](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap)
+> second call queues on [the play semaphore](#-the-hypothesis-as-it-stood-the-tail-may-be-the-overlap)
 > exactly as the binary predicts.
 >
 > ⇒ ✅ **`playaudio`'s CALL saturates at ~8.02 s. Playback continues past it.**
@@ -417,7 +417,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 >
 > ⚠️ **Caveat carried from the measurer, in this page's own terms:** the device-side series spans
 > **0.23 s across two clip lengths** — far too narrow to pin a slope by [requirement
-> 3](#requirement-3-shown-from-both-directions). **The constant-excess observation is the robust
+> 3](#-the-experiment-that-closes-it--three-requirements-each-found-the-hard-way). **The constant-excess observation is the robust
 > part; `1.145` is not a number to lean on.**
 >
 > ✅ **Confirmed a second way, and this one is decisive — by counterexample, not by immunity.**
@@ -620,7 +620,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > case leaves the margin mixed; either without one vantage gives nothing at all.
 >
 > **Requirement 3, shown from both directions.** ⚠️ **The denominator is provisional** — if the
-> [collision hypothesis](#-a-hypothesis-with-both-statistical-and-binary-support-the-tail-may-be-the-overlap)
+> [collision hypothesis](#-the-hypothesis-as-it-stood-the-tail-may-be-the-overlap)
 > holds, the pooled `sd = 0.282` is a **mixture of two populations** and the clean figure is nearer
 > `0.059`. **So both are given, and the lesson is stated on what does not depend on the choice:**
 >
@@ -683,7 +683,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > ⚠️ **Stated absolutely on purpose:** measured against the provisional `sd`, that residual is
 > comfortably inside `0.282` and **marginally outside `0.059`** — so *"within one sd"* would be a
 > claim that flips with the unsettled denominator, which is [how the previous
-> version of this sentence became false](#requirement-3-shown-from-both-directions).
+> version of this sentence became false](#-the-experiment-that-closes-it--three-requirements-each-found-the-hard-way).
 >
 > ✅ **The two vantages turn out to be commensurable — tested without circularity.** Fitting the
 > HA-side points **only** (`1.178 + 1.596 × d`) and then predicting the *excluded* on-camera point
@@ -900,7 +900,7 @@ too** and answers the same request from off-box, unauthenticated — that is how
 >
 > ⚠️ **Softened 2026-08-10 with the fit it rested on.** The numbers below come from
 > `total ≈ 1.16 + 1.61 × duration`, which is [not publishable as a
-> fit](#-but-that-fit-is-not-publishable-and-the-reason-is-the-same-error-one-level-up) — so treat
+> fit](#️-but-that-fit-is-not-publishable-and-the-reason-is-the-same-error-one-level-up) — so treat
 > the table as **[I] illustrative of the shape**, not as measured values. **What survives
 > independently is the shape itself**: the failure time does not scale, a success does, so **the
 > margin shrinks as the clip shortens and vanishes somewhere.** Where it vanishes is unmeasured.

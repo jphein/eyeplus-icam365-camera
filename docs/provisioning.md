@@ -52,7 +52,7 @@ Content-Type: application/json
 
 The camera then reboots into station mode and picks up a DHCP lease. Give it a **DHCP
 reservation** before or immediately after, because
-[the ONVIF integration cannot be reconfigured in place](home-assistant.md#-the-onvif-integration-cannot-be-reconfigured-in-place)
+[the ONVIF integration cannot be reconfigured in place](home-assistant.md#️-the-onvif-integration-cannot-be-reconfigured-in-place)
 and the address it is added on is effectively permanent.
 
 `:20202` **stays open after pairing** — see [security.md](security.md).
@@ -571,7 +571,7 @@ The same request, accepted with the same `200 OK`, does two entirely different t
 to confirm.
 
 > **Consequence: an already-networked camera cannot be moved to a different SSID without a
-> reboot — and [the only reboot on this firmware is a power cycle](#-a-200-does-not-mean-it-worked).**
+> reboot — and [the only reboot on this firmware is a power cycle](#️-a-200-does-not-mean-it-worked).**
 
 ### Why that combination is disqualifying for a production camera
 

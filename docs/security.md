@@ -165,7 +165,7 @@ a different class of loss** — and per this project's standing decision the leg
 retired without a physical visit to every unit, so rotating it is expensive.
 
 **This is also the file that holds the WiFi configuration** — see
-[root-access.md](root-access.md#-home--where-the-device-identity-lives), where a standing `[I]` was
+[root-access.md](root-access.md#home--where-the-device-identity-lives), where a standing `[I]` was
 upgraded to `[M]` by this measurement, and [provisioning.md](provisioning.md) for what its loss
 does.
 

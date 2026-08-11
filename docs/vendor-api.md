@@ -70,7 +70,7 @@
 
 | Endpoint | Method | Result |
 |---|---|---|
-| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** [M] |
+| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#️-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** [M] |
 | **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). [M] |
 | **`/playaudio?file=<path>`** | GET | **200, body `OK`**, blocks ~clip length, **plays a WAV out of the camera's speaker.** No auth. 🔑 **The only speaker path that exists** — see [audio-media.md](audio-media.md). [M] |
 

@@ -173,7 +173,7 @@ and therefore directionally meaningful without any reverse engineering.
 
 > ⚠️ **`act=99` — an invalid code — also returns `200 OK`.** On this firmware family a 200 means
 > *"request parsed"*, not *"request honoured"*. This is the same trap as
-> [`/setwifi` returning 200 for a setting that does not persist](provisioning.md#-a-200-does-not-mean-it-worked).
+> [`/setwifi` returning 200 for a setting that does not persist](provisioning.md#️-a-200-does-not-mean-it-worked).
 
 ## See also
 
