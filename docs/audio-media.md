@@ -1476,6 +1476,17 @@ type is a new chance to make the same mistake.**
 > 🔑 The rule above is unchanged; only the *mechanism* is narrower than it looks. Setting
 > `DeviceInfo` and assuming it protects you is exactly the sort of "configured, therefore working"
 > reasoning [this repo keeps having to unlearn](method.md).
+>
+> ⚠️ **Second consequence of the same fact — and this one is a COORDINATION cost.** No config entry
+> means nothing to reload: a code change to the component takes effect **only on a FULL HA restart**.
+> A YAML reload does not reload custom-component Python. **[M]** — `custom_components/icam365/`
+> carries no `config_flow.py`.
+>
+> 🪤 **The hazard is the label, not the restart.** *"HA-side, no camera window needed"* is **true
+> about the camera and false about the interruption** — a restart stops the user's taps exactly as
+> restarting the on-camera agent does. 🔑 **"No camera risk" and "no coordination cost" are two
+> separate claims, and the first is the one that talks you out of the window.** A label that is
+> accurate on one axis lulls you on the other.
 
 ---
 
