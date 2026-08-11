@@ -1258,6 +1258,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 | [docs/ai-and-events.md](docs/ai-and-events.md) | Why there are no motion sensors, and the vendor feature map |
 | [docs/premises.md](docs/premises.md) | 🔑 **The conditions this repo's claims rest on** — re-read it when a unit, platform or network shape changes |
 | [docs/home-assistant.md](docs/home-assistant.md) | HA integration, entities, live view, and the traps |
+| [docs/fleet-onboarding.md](docs/fleet-onboarding.md) | 🔑 **Adding a voice unit end to end** — field vs automated stages, which entity comes from which of three owners, and the verify-by-effect harness. ⚠️ Two helper patches are a **hard gate**: without them a second unit listens in its own room and answers out of another camera |
 | [notes/](notes/) | Session logs, kept as history — **prefer `docs/` for current facts** |
 
 ## Related
