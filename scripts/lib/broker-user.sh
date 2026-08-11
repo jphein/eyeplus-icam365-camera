@@ -174,6 +174,54 @@ gen_password() {
   printf '%s' "${raw:0:$want}"
 }
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# 🔴 GENERATION LOOKS IDEMPOTENT AND IS NOT. This check is the whole reason.
+#
+# Running this twice does not "regenerate the same credential" — it mints a SECOND
+# valid one. The broker holds both quite happily, so the first stays LIVE and
+# UNREVOKED with nobody tracking it, and the vault ends up with two items that
+# both work. Nothing errors; nothing looks wrong.
+#
+# [M] 2026-08-11: this happened. Two agents generated a credential for the same
+# unit because the task was both self-assigned and delegated. It was caught only
+# because both artefacts happened to be checkable — not by anything in the tool.
+# A runbook line would not have fired here: nobody consults a runbook to find out
+# whether they are the second person to run a command.
+#
+# So the check lives at the point of action, and it is scoped to the EXACT item
+# name — a fuzzy `icam365` search also matches the vendor cloud account
+# (`icam365.tange365.com`) and would eventually pick the wrong one.
+# ═══════════════════════════════════════════════════════════════════════════════
+VAULT_ITEM="icam365-mqtt-${SLUG}"
+ROTATE="${ICAM365_ROTATE:-0}"
+if command -v bw >/dev/null 2>&1 && [ "$(bw status 2>/dev/null | grep -c '"status":"unlocked"')" = 1 ]; then
+  if bw get item "$VAULT_ITEM" >/dev/null 2>&1; then
+    if [ "$ROTATE" != 1 ]; then
+      die "$(cat <<EOM
+a credential for '${SLUG}' ALREADY EXISTS in the vault as '${VAULT_ITEM}'.
+
+Generating another does NOT replace it. It mints a second valid credential; the
+broker accepts both, and the first stays live and unrevoked with nobody tracking
+it. That is the failure this refusal exists to prevent, and it has happened here.
+
+  • deploying this unit?      use the existing one:
+                              bw get password ${VAULT_ITEM}
+  • genuinely rotating?       ICAM365_ROTATE=1 $0 ... — and then you MUST remove
+                              the OLD logins: entry from the add-on, or the old
+                              credential keeps working forever.
+EOM
+)"
+    fi
+    warn "ROTATING '${VAULT_ITEM}' — the OLD credential stays valid until you"
+    warn "REMOVE its logins: entry from the add-on. Rotation is two steps, not one."
+  fi
+else
+  # The third verdict, applied to my own precondition: not "fine", not "fail".
+  warn "could not check the vault for an existing '${VAULT_ITEM}' (bw missing or"
+  warn "locked). This run CANNOT tell whether it is creating a duplicate — check"
+  warn "by hand before adding a logins: entry."
+fi
+
 MQTT_PASS="$(gen_password)"
 [ "${#MQTT_PASS}" -eq 32 ] || die "password generation failed (got ${#MQTT_PASS} chars)"
 
