@@ -8,6 +8,21 @@ committed beside the wav so the clip can always be rebuilt rather than rediscove
 
 Run:  python3 ack_soothing_chime.py     (writes chime16.wav, then ack_soothing.wav)
 
+🔴 THIS FILE IS THE SINGLE SOURCE OF TRUTH FOR THE CLIP. Edit it here; do not regenerate
+from a scratch copy elsewhere and paste the result over it. That happened once
+(2026-08-10): a volume tweak arrived as a whole-file replacement generated from someone's
+own working copy, and it silently dropped this docstring and the A-law conversion below —
+re-opening the "produces a 16-bit wav the camera cannot play" trap that the conversion had
+just closed. Nobody was careless; **the person regenerating starts from their own copy, so
+the improvement is the thing that quietly goes.**
+
+  * VOLUME change  -> edit `buf*=` here, rebuild, redeploy. One number.
+  * MELODY change  -> start from THIS file, not a scratch copy, and keep the length.
+
+After any change, verify the rebuilt file matches what you deploy BYTE FOR BYTE. A source
+that produces something merely *similar* looks like it closes the "clip can never vanish"
+gap and does not.
+
 AMPLITUDE IS EAR-SET, and only an ear can set it: 0.62 was JP's "too loud", so it is now
 0.28 (-6.9 dB, measured RMS 6624 -> 2990). Change this number freely; it is the one
 parameter with no correct value derivable from first principles.
