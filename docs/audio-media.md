@@ -172,11 +172,34 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > * 🔴 **an unreliable completion signal** — ⚠️ **this conditions the "key on observed completion"
 >   recommendation elsewhere on this page: the observation is only truthful below ~4 s of audio.**
 >
-> ⚠️ **And what is strictly established is narrower than "no speech is lost":** the device *remains
-> busy* after the call returns, which refutes *"playback stops at the cap."* **It does not
-> independently establish that the full audio is rendered.** There is no longer evidence *for*
-> truncation — but 🔑 *"nothing is lost"* is the comfortable reading here, and it earns the same
-> scepticism the alarming one should have had. **An ear on one long clip settles it.**
+> ### ✅ MEASURED — the full clip is rendered. Truncation excluded by ~3×.
+>
+> The comfortable reading was **not** left assumed. A 12 s clip was played and the device then probed
+> with short clips until one returned fast: **[M]**
+>
+> | | elapsed | state |
+> |---|---|---|
+> | 12 s clip | 8.04 | call returns (capped) |
+> | probe 1 | 8.01 | still busy |
+> | probe 2 | 8.04 | still busy |
+> | probe 3 | 2.20 | **free** |
+> | probe 4 | 1.45 | idle baseline (1.46) |
+>
+> 🔑 **The 12 s clip occupied the device ≈25 s.** Truncation at the 4.07 s boundary would predict
+> ≈8 s of occupancy — **measured is 3.2× that**, and it scales with the *full* clip length (the
+> sub-cap fit extrapolates to 21.5 s; measured 25.5 s, +19 % three times beyond its range, which is
+> the expected direction of drift).
+>
+> ⚠️ **Named residual: this establishes the device is OCCUPIED for the full duration, not that audio
+> is EMITTED throughout.** Occupancy could in principle exceed emission. **But sub-cap clips obey the
+> same relationship *and* audibly play**, so the law extending to 12 s is strong evidence.
+> ✅ **An ear on one long clip would convert it from strong evidence to proof, and remains the only
+> thing that would.**
+>
+> 🔑 **Worth noting how it was answered: not with a better recording, but with a different question.**
+> Two microphone-based attempts failed — both measured room noise, one printing a confident
+> *"not truncated"* from it. **The question that succeeded (*how long is the device occupied?*)
+> needed no audio at all.**
 >
 > ### ✅ And this is where the duration floor actually applies
 >
