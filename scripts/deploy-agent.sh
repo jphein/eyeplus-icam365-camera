@@ -309,6 +309,27 @@ REMOTE_EOF
         "$REPO/scripts/deploy-camera.sh" "$LABEL" "$CAM" --label "$LABEL" --commit --no-hook \
         || warn "store refresh failed — the RUNNING agent is the new one, but a reboot"
       warn "will restore whatever the store holds. Reconcile before walking away."
+      # 🔴 A STORE WITH A BINARY AND NO CREDENTIAL CANNOT LAUNCH ANYTHING, AND
+      #    NOTHING ELSE SAYS SO. This mode deliberately never handles secrets —
+      #    that is its whole safety property, and the reason it is the safe way to
+      #    redeploy. The consequence is that the refresh above stages the binary and
+      #    the clips but no mqtt.cred, and the boot hook's launch condition is
+      #    `[ -f agent ] && [ -f "$CRED" ]`. So after a reboot the unit restores
+      #    its clips, restores its binary, and never starts the agent — and there is
+      #    not even a START FAILED line, because that log sits inside the same `if`.
+      #    Meanwhile this script has just printed a green store-refresh. That is the
+      #    silently-half-configured shape this repo keeps paying for, so it gets
+      #    checked and said out loud rather than left to the next reboot to reveal.
+      if cam "[ -f '$STORE/mqtt.cred' ] && echo yes" 2>/dev/null | grep -q yes; then
+        ok "store holds a credential — the boot hook can launch this binary"
+      else
+        bad "STORE HAS NO CREDENTIAL ($STORE/mqtt.cred is absent)."
+        bad "The running agent is fine RIGHT NOW, but this unit will NOT come back"
+        bad "after a reboot: the hook restores the binary and clips, then skips the"
+        bad "launch because the cred is missing — silently, with no watchdog line."
+        bad "--reuse-argv cannot fix this: it never handles secrets, by design."
+        bad "To make this unit reboot-durable, deploy once with --creds-file."
+      fi
     fi
   else
     warn "--no-persist: /tmp only. This does NOT survive a reboot, and this camera"
