@@ -1579,6 +1579,42 @@ repairs](#-the-scope-error-that-runs-the-other-way-a-systemic-property-mistaken-
 seen from one step further out: **not just a fix carrying its own defect, but a fixed defect
 recurring in the next unrelated thing its fixer builds.**
 
+> ### ⚠️ Scope of that claim — it is demonstrated for FAR transfer only
+>
+> **What the evidence covers: a different artifact, a different task, hours later.** That is where
+> the lesson failed to travel.
+>
+> ⚠️ **One near-transfer case in the same session went the other way** — same task, two rounds and
+> minutes apart, where the person did apply the lesson. **That is where personal learning is
+> expected to work, and it is not evidence against the finding.**
+>
+> 🔑 **So the claim is: do not RELY on a lesson crossing to unfamiliar material. It is not: personal
+> learning never works.** Stated the stronger way, a reader discounts the whole thing on the first
+> counterexample — and takes the actionable half down with it.
+>
+> ⚠️ **And do not read a mechanism into this yet.** The two cases differ in **two variables at once**
+> — near/far *and* specific-action/pattern-recognition — so **one observation each side cannot
+> separate them.** *(That is the one-variable gate, applied to a claim about ourselves.)*
+
+> ### ⚠️ And a note on the evidence class this rests on: **self-report about one's own reasoning**
+>
+> The near-transfer case is known only through the actor's account of why they acted. 🔑 **That is
+> the weakest evidence anywhere on this page** — it is produced by the same process that would
+> produce a flattering account, and *"I learned from the earlier mistake"* is a comfortable
+> conclusion.
+>
+> ✅ **The person who raised this was the actor, discounting their own testimony.** Which is the
+> right move and also the only one available: **there is no external check on why someone did
+> something.** A second reader catches a wrong number, a dead link, a leaked value — **they cannot
+> catch a false account of a motive, because they have strictly less access than the person giving
+> it.** ⚠️ **So weight behaviour you can observe over reasons you are told** — including when the
+> reasons are your own.
+>
+> 🔴 **And do not read this as a fourth mechanism alongside the other three.** A different reader and
+> a different mechanism are checks *someone else* performs. **This one depends on the actor
+> volunteering evidence against their own interest** — which is a materially weaker guarantee than
+> anything else on this page rests on, and **the one place the loop cannot help.**
+
 ### ⚠️ And a condition cannot be swept for — unlike a value
 
 *"Write the condition at the point of action"* sits beside *"find every consumer of a discredited
