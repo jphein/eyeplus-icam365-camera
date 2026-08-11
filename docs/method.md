@@ -1452,6 +1452,21 @@ line, check it twice.** Not because good endings are false, but because **the pu
 mechanism rather than a lapse**, and it operates hardest exactly when the work is nearly done and
 the appetite for one more check is lowest.
 
+> ### 🔴 This section's own commit skipped the gate that every other one passed
+>
+> **Every diff in the session went to a second reader before landing. The commit adding this section
+> did not** — content was appended after the gate returned, and it went in ungated. It was checked
+> afterwards and was clean; **the outcome was fine and the process was not.**
+>
+> 🔑 **The step that got skipped is the one the paragraph above predicts will get skipped**, at the
+> moment it predicts — last commit, pure prose, both parties closing, and *"it's only wording"*
+> available as a reason. **Not a lapse in care: the section forecast this, about the commit that
+> contains it.**
+>
+> ✅ *"The standard held for fifteen rounds and slipped on the sixteenth, exactly where the page said
+> it would"* is a better record than *"the standard held"* — **an unbroken record reads as an
+> advertisement.**
+
 ### ⚠️ …and the mirror: an ALARMING reading gets no free pass either
 
 The rule above says *check hardest where the result would be satisfying.* **The same pull operates
