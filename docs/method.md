@@ -1612,8 +1612,28 @@ recurring in the next unrelated thing its fixer builds.**
 >
 > 🔴 **And do not read this as a fourth mechanism alongside the other three.** A different reader and
 > a different mechanism are checks *someone else* performs. **This one depends on the actor
-> volunteering evidence against their own interest** — which is a materially weaker guarantee than
-> anything else on this page rests on, and **the one place the loop cannot help.**
+> volunteering evidence against their own interest** — a materially weaker guarantee than anything
+> else on this page rests on.
+>
+> ### ✅ But the loop reaches further into this than it first appears — at a different layer
+>
+> ⚠️ **An earlier draft called this "the one place the loop cannot help." Too strong.** What a second
+> party cannot do is **check whether an account of a motive is true** — they have strictly less
+> access. ✅ **What they can do is ask whether that account is carrying more weight than its evidence
+> class supports** — and that is a real check, performed from outside, on exactly this material.
+>
+> 🔑 **In the case above, that is the check that fired.** The actor's discount of their own testimony
+> reads like unprompted self-scrutiny; **the observable fact is narrower — a direct question got an
+> honest answer.** The clause was already written and already gated; **it came out because someone
+> asked whether it was load-bearing.**
+>
+> ✅ **Which is the cheaper mechanism, and the reproducible one.** *"Is this claim resting on your own
+> account of your own reasoning?"* is a question anyone can ask of anyone, **including of a person
+> who would never have raised it themselves** — and it needs no introspective virtue to work.
+>
+> ⚠️ **The distinction matters:** written the other way, the page implies self-correction works on
+> motives unprompted. **There is no evidence for that here** — only that being asked produced a
+> straight answer.
 
 ### ⚠️ And a condition cannot be swept for — unlike a value
 
