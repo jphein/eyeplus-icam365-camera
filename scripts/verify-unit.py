@@ -129,6 +129,7 @@ PACKAGE_ENTITIES = [
 # The agent's heartbeat is 60 s (HEARTBEAT_MS in icam365_mqtt_agent.c, and
 # confirmed by effect: `sensor.*_uptime` last_updated advances about once a
 # minute). Sample twice with margin, or a live agent reads as a dead one.
+HEARTBEAT_S = 60.0
 DEFAULT_SETTLE_S = 75.0
 
 _MACFLAT = re.compile(r"^[0-9a-f]{12}$")
@@ -319,11 +320,26 @@ async def stage_b_control_plane(ha: HA, rep: Report, slug: str,
                 f"uptime went BACKWARDS {v1}s → {v2}s — the camera rebooted or the "
                 f"agent restarted inside the window. On this hardware a reboot also "
                 f"wipes /tmp and resets Gain(Out); re-check the deploy.")
+    elif settle_s < HEARTBEAT_S + 5:
+        # 🔴 A CHECK THAT CAN *ONLY* FAIL IS AS BROKEN AS ONE THAT CAN ONLY PASS, and
+        #    this branch exists because the harness caught itself doing it. Smoke-
+        #    tested with `--settle 3`, stage B printed a confident FAIL with a
+        #    specific wrong story — "the agent is NOT publishing ... available, and
+        #    dead" — about an agent that was publishing perfectly, because 3 s cannot
+        #    contain a 60 s heartbeat. Every short window produces that, so below the
+        #    heartbeat the frozen reading carries no information and must not be
+        #    dressed as a verdict.
+        rep.add("B control plane", INCONCLUSIVE,
+                f"uptime unchanged at {v1}s, but the window was only {settle_s:.0f}s "
+                f"and the heartbeat is {HEARTBEAT_S:.0f}s — this proves NOTHING either "
+                f"way. Short --settle is for smoke-testing the harness, never for "
+                f"judging a unit. Re-run with --settle {DEFAULT_SETTLE_S:.0f} or more.")
     else:
         rep.add("B control plane", FAIL,
-                f"uptime frozen at {v1}s across {settle_s:.0f}s (heartbeat is 60s) — "
-                f"the entity exists and the agent is NOT publishing. This is exactly "
-                f"the retained-online case: available, and dead.")
+                f"uptime frozen at {v1}s across {settle_s:.0f}s (heartbeat is "
+                f"{HEARTBEAT_S:.0f}s) — the entity exists and the agent is NOT "
+                f"publishing. This is exactly the retained-online case: available, "
+                f"and dead.")
 
 
 async def stage_c_speaker(ha: HA, rep: Report, slug: str, ip: str | None) -> None:
@@ -599,7 +615,8 @@ async def stage_h_roundtrip(ha: HA, rep: Report, slug: str,
             f"and subscribing are separate grants.")
 
 
-def stage_g_ear(rep: Report, assume_no_human: bool) -> None:
+def stage_g_ear(rep: Report, assume_no_human: bool,
+                relayed: str | None = None) -> None:
     """G — the only instrument that can decide EMISSION.
 
     🔴 No log line, no elapsed time and no entity attribute distinguishes "the
@@ -607,10 +624,45 @@ def stage_g_ear(rep: Report, assume_no_human: bool) -> None:
        in this project to infer the second from the first has been retracted. So
        this stage does not compute anything: it asks, and records the answer.
     """
+    # 🔑 A RELAYED VERDICT IS STILL THE HUMAN'S VERDICT, and this path exists because
+    #    of how the tool is actually operated: an agent runs the harness while the
+    #    human stands at the camera and answers through someone else. Without this
+    #    the only ways to record his answer were a tty the runner does not have, or
+    #    prose in a report — and a verdict that lives only in prose is the one that
+    #    later gets summarised into "verified".
+    #
+    #    ⚠️ It records WHOSE evidence it is. What it must never become is a flag the
+    #    runner sets from an inference ("the log shows a reply, so: yes"). The value
+    #    is a transcription of something a person said about what they heard.
+    if relayed:
+        verdict = {"yes": PASS, "no": FAIL, "partial": FAIL}[relayed]
+        rep.add("G ear (emission)", verdict,
+                f"RELAYED human verdict: {relayed!r}. Emission is decided by the ear "
+                f"in the room; this stage transcribes that answer, it does not derive "
+                f"it." + ("" if verdict is PASS else
+                          "  ← check the ssh push channel first: "
+                          "`icam365_audio.py status --host <ip>` reports ssh "
+                          "separately from the CGI, and RTSP/snapshots keep working "
+                          "while the speaker is dead."))
+        return
+
     if assume_no_human:
         rep.add("G ear (emission)", INCONCLUSIVE,
                 "--no-human: emission NOT verified. Delivery can be logged; "
-                "emission cannot. Do not record this unit as working.")
+                "emission cannot. Do not record this unit as working. "
+                "(Pass --ear-verdict yes|no|partial to record a relayed answer.)")
+        return
+
+    if not sys.stdin.isatty():
+        # 🔴 FAIL SHUT ON THE INSTRUMENT'S OWN LIMITATION rather than crashing.
+        #    `input()` on a closed stdin raises EOFError, and an unhandled traceback
+        #    HERE — after the tap, at the one stage no log can replace — would lose a
+        #    real human answer to a plumbing detail. Measured need, not hypothetical:
+        #    this harness is run by an agent from a non-interactive shell.
+        rep.add("G ear (emission)", INCONCLUSIVE,
+                "no tty, so the ear question could not be asked. Emission UNVERIFIED. "
+                "Re-run interactively, or pass --ear-verdict yes|no|partial to record "
+                "what the person at the camera actually reported.")
         return
 
     print("\n   ────────────────────────────────────────────────────────────")
@@ -675,8 +727,11 @@ async def main_async(args: argparse.Namespace) -> int:
         print(f"verify-unit: {exc}", file=sys.stderr)
         return 2
 
-    if not args.no_tap:
-        stage_g_ear(rep, args.no_human)
+    # An `--ear-verdict` is recorded even with --no-tap: the tap and the report of
+    # what was heard often arrive in separate runs, because the person at the camera
+    # and the person running this are not the same person.
+    if not args.no_tap or args.ear_verdict:
+        stage_g_ear(rep, args.no_human, args.ear_verdict)
 
     code = rep.exit_code()
     print("\n" + "─" * 72)
@@ -725,6 +780,12 @@ def main() -> int:
     ap.add_argument("--no-human", action="store_true",
                     help="run the tap stage but do not prompt for the ear check. "
                          "Emission is then unverified, and says so.")
+    ap.add_argument("--ear-verdict", choices=("yes", "no", "partial"), default=None,
+                    help="record what the person AT THE CAMERA reported hearing, when "
+                         "they cannot answer this process directly. 🔴 A transcription "
+                         "of a human answer — never set it from a log line or an "
+                         "inference. Honoured even with --no-tap, because the tap and "
+                         "the report often arrive in separate runs.")
     ap.add_argument("--json", action="store_true", help="also dump a JSON report")
     args = ap.parse_args()
 
