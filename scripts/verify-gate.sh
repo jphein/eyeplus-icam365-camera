@@ -38,9 +38,32 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 # TEST-only stand-in addresses; the run is dry (no --commit) and touches nothing.
 H=192.0.2.10
 IP=192.0.2.9
-GATE_WITNESS='3. Credentials'          # the section header — proof we reached the gate
+# ═══════════════════════════════════════════════════════════════════════════════
+# THE WITNESS IS TWO CONDITIONS, AND THE SECOND ONE WAS MISSING AT FIRST
+# ═══════════════════════════════════════════════════════════════════════════════
+# v1 used only the section header. That is a REACHABILITY proof, not an EVALUATION
+# proof, and the difference is exactly Nebula's instance: with MQTT_HOST unset,
+# deploy-camera.sh prints this very header, warns "no credential file will be
+# written", takes the WRITE_CRED=0 branch, never evaluates the gate at all — and
+# exits 0. The header appears; the subject was never touched.
+#
+# 🔑 So v1 caught the build-death instances (mine, Lucid's) and would have sailed
+#    straight past the third. A harness written to answer "did the test reach its
+#    subject?" that cannot detect one of the three instances that motivated it is
+#    the same bug one level up — and it was only found by asking which of the three
+#    it actually covers, rather than assuming it covered them because it was written
+#    for them.
+GATE_WITNESS='3. Credentials'                        # necessary: section reached
+NOT_EVALUATED='no credential file will be written'   # disqualifying: gate skipped
 
-pass=0; fail=0; unreached=0
+pass=0; fail=0; unreached=0; selftest_ok=0
+
+# reached <output> — true only if the gate was actually EVALUATED.
+reached() {
+  printf '%s' "$1" | grep -qF "$GATE_WITNESS" || return 1
+  printf '%s' "$1" | grep -qF "$NOT_EVALUATED" && return 1
+  return 0
+}
 
 check() { # check <desc> <want-exit> <want-regex> <env-user> [flag...]
   local desc="$1" want="$2" want_re="$3" user="$4"; shift 4
@@ -50,9 +73,9 @@ check() { # check <desc> <want-exit> <want-regex> <env-user> [flag...]
 
   # 🔴 WITNESS FIRST. Before the exit code is allowed to mean anything, prove the
   #    run actually got to the gate. This is the check all three failures lacked.
-  if ! printf '%s' "$out" | grep -qF "$GATE_WITNESS"; then
+  if ! reached "$out"; then
     printf '  \033[35m❓ DID-NOT-REACH\033[0m %s\n' "$desc"
-    printf '      the run never got to the gate, so exit %s says nothing about it.\n' "$rc"
+    printf '      the run never evaluated the gate, so exit %s says nothing about it.\n' "$rc"
     printf '      last line: %s\n' "$(printf '%s' "$out" | tail -n1)"
     unreached=$((unreached+1)); return
   fi
@@ -67,6 +90,26 @@ check() { # check <desc> <want-exit> <want-regex> <env-user> [flag...]
 }
 
 printf '\n\033[1m== shared-credential gate — %s\033[0m\n' "$(git log --oneline -1 2>/dev/null)"
+
+# ── POSITIVE CONTROL, RUN EVERY TIME ────────────────────────────────────────
+# 🔑 MEASURE THE INSTRUMENT, NOT ONLY THE SUBJECT. A witness that silently stopped
+#    discriminating would turn this whole file back into the two-outcome harness it
+#    exists to replace — and it would do that quietly, reporting six cheerful
+#    PASSes. So one case is DELIBERATELY diverted the way Nebula's was (MQTT_HOST
+#    empty -> the WRITE_CRED=0 branch -> gate never evaluated) and MUST be seen as
+#    unreached. If this line ever says BROKEN, no verdict below it means anything.
+#    This is the same move as the repo's rule about measuring a control: ":10300 has
+#    no open sockets" looked damning until the working service also had none.
+st_out="$(MQTT_HOST= MQTT_USER=jp MQTT_PASS=x \
+          ./scripts/deploy-camera.sh t "$IP" --label w --accept-shared-cred 2>&1)"
+if reached "$st_out"; then
+  printf '  \033[31m🔴 SELF-TEST BROKEN\033[0m — a run that never evaluated the gate was\n'
+  printf '     classified as reached. The witness has stopped discriminating; every\n'
+  printf '     verdict below is unreliable. Fix this before reading them.\n'
+  exit 3
+fi
+printf '  \033[36m🔬 self-test\033[0m witness correctly rejects a diverted run\n'
+selftest_ok=1
 
 # The account JP's decision covers: the ONLY one the override may wave through.
 check "homeassistant + --accept-shared-cred proceeds" \
