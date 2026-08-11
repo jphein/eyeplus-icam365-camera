@@ -127,7 +127,66 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > ✅ **So `b ≈ 1.7` survives on clean, span-3× data** — but see immediately below: **an independent
 > device-side vantage now exists, and it disagrees.**
 
-> ### ✅ ANSWERED 2026-08-10 — the excess is a FIXED HOLD, not slow playback
+> # 🔴 RETRACTED 2026-08-10 (later) — the fixed-hold conclusion did NOT survive a wider span
+>
+> **The section immediately below is wrong and is kept only as the worked case.** A wide-span
+> device-side series refutes it:
+>
+> | clip | holds | mean | **excess** | marginal rate vs previous |
+> |---|---|---|---|---|
+> | 0.2 s | 1.45, 1.50 | 1.475 | **1.275** | — |
+> | 1.0 s | 2.67, 2.75 | 2.710 | **1.710** | 1.54 |
+> | 3.0 s | 6.20, 6.21 | 6.205 | **3.205** | 1.75 |
+> | 6.0 s | 8.01, 8.02 | 8.015 | **2.015** | 🔴 **0.60** |
+>
+> **The excess is neither constant nor monotonic**, duplicates agree to 0.01–0.08 s (so this is
+> reproducible behaviour, not noise), and a least-squares line leaves residuals to **+1.09 s** —
+> **no line describes this between 0.2 and 6.0 s.** **[M]**
+>
+> 🔑 **The original claim came from two points 0.23 s apart.** *"The excess is essentially fixed"* was
+> never robust — **it was LOCAL**, and two adjacent points cannot distinguish a constant offset from
+> a curve. ⚠️ **What survives is only: between 0.17 and 0.40 s the excess is ≈1.25–1.28 s.** True,
+> and narrow.
+>
+> 🔴 **And the caveat that would have prevented this was PRESENT.** The measurer wrote *"the span is
+> far too narrow to pin a slope; the constant-excess observation is the robust part"* **in the same
+> message as the claim** — and it was read, quoted approvingly, and carried into the doc **beside**
+> the conclusion it should have constrained.
+>
+> 🔑 **So this was not "evidence not yet taken." It was a stated caveat that failed to bind the claim
+> it qualified** — the [condition-at-the-point-of-action](method.md) fault, one more time, in a
+> paragraph where two people had just read the condition. ⚠️ **A caveat adjacent to a claim does not
+> constrain it. Only a caveat *inside* the claim does** — *"the excess is fixed **between 0.17 and
+> 0.40 s**"* would have survived contact with the wider span; *"the excess is fixed"* with a warning
+> underneath it did not.
+>
+> 🔴 **So the "real-time playback + fixed overhead" model built on it is withdrawn, and the
+> hold-vs-slow-playback question is REOPENED.**
+>
+> ### 🔑 The 6.0 s point is the anomaly — because the OVERHEAD shrank, not because the rate fell
+>
+> | | overhead (`hold − clip`) |
+> |---|---|
+> | 0.2 → 1.0 s | 1.275 → 1.710 (**+**) |
+> | 1.0 → 3.0 s | 1.710 → 3.205 (**+**) |
+> | **3.0 → 6.0 s** | **3.205 → 2.015 — a drop of 1.19 s** 🔴 |
+>
+> **Overhead shrank as the clip lengthened**, which no model on this page predicts. ✅ **That
+> localises the fault to the 6.0 s point and makes it testable by listening to that one clip** —
+> and by checking the file's true duration first, as the dullest possible explanation.
+>
+> ⚠️ **A stronger argument was drafted here and withdrawn: that a marginal rate below 1.0 is
+> physically impossible for complete playback.** It isn't. `hold = overhead + clip` requires only
+> `overhead ≥ 0`, so the marginal rate is `1 + overhead′` and **falls below 1.0 whenever overhead
+> decreases — no truncation needed.** At 6.0 s the hold is **8.015 s against a 6.0 s clip**, so
+> complete playback is entirely consistent.
+>
+> 🔑 **The error was applying a valid argument to the wrong quantity: the duration floor constrains
+> the LEVEL, not the SLOPE.** And it mattered because the impossibility framing was **more
+> persuasive than the evidence supports** — *a claim strong enough that its collapse takes the true
+> part down with it.* **The localisation is correct; only the reason for it needed replacing.**
+
+> ### ❌ SUPERSEDED — the fixed-hold reading (kept as the worked case)
 >
 > **Timed on the camera itself**, through the same `httpclt` → `playaudio` path the agent uses —
 > **the first genuinely independent vantage, not another read of the same rows: [M]**
@@ -190,7 +249,31 @@ too** and answers the same request from off-box, unauthenticated — that is how
 > compared at all.** Which makes **timing a push directly against clip size** not merely the better
 > test but **the only available one.**
 >
-> ### ✅ The hypothesis makes a checkable prediction — so there are TWO independent tests
+> # ❌ REFUTED 2026-08-10 (later) — the push hypothesis is dead, killed by its own named test
+>
+> **Pushes timed directly against clip size:**
+>
+> | clip | bytes | push |
+> |---|---|---|
+> | 0.2 s | 1,658 | 0.18 s |
+> | 1.0 s | 8,058 | 0.18 s |
+> | 3.0 s | 24,058 | 0.20 s |
+> | 6.0 s | 48,058 | 0.22 s |
+>
+> 🔴 **30× more data costs 0.04 s. The push is ≈0.2 s flat and does not scale with size** — an
+> effective **213 KB/s** against the **13.6 KB/s** the reconciliation required, a factor of ~16.
+> **[M]** So it cannot explain a gap that grows from +0.32 s to +1.03 s.
+>
+> ✅ **And it died the right way.** The section below named two tests and warned that **the intercept
+> comparison would falsely refute a correct hypothesis** — so the mechanism was measured directly
+> instead, and the direct measurement refuted it *properly*.
+>
+> 🔑 **The prediction is what killed it.** *"If the measured rate disagrees with the implied one, the
+> reconciliation is wrong regardless of what the scaling test shows"* — written before the
+> measurement, and that is exactly what happened. **A hypothesis that forecasts a checkable quantity
+> dies in one measurement; one that merely explains the observations does not die at all.**
+
+> ### ✅ The hypothesis made a checkable prediction — which is what allowed it to be killed
 >
 > The reconciliation implies an effective transfer rate of **≈13.6 KB/s**. That is a *number*, not a
 > story, and it can be checked **without the timing experiment at all** — one transfer of a
