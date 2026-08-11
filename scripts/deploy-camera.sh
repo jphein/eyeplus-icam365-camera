@@ -199,6 +199,20 @@ probe_hook() {
      doubt — so this probe deliberately does NOT touch the filesystem to find out.
 
   Then:  ICAM_HOOK=<the path from section 1> ./scripts/deploy-camera.sh ...
+
+  IF YOU ARE ALREADY IN AN SSH SESSION and just want section 1, this is the whole
+  question in one command — no loops, nothing to mis-flatten:
+
+    grep -n custom_pre_init /dev/null /bak/start.sh /home/start.sh /etc/start.sh \
+         /bak/custom_init.sh /home/custom_init.sh /etc/init.d/rcS 2>/dev/null
+
+  🔑 THE /dev/null IS LOAD-BEARING, not a typo. grep omits the filename prefix when
+     it ends up reading only ONE file — and on a real unit most of those paths do not
+     exist, so you get the sourcing LINE with no indication of which script it came
+     from. Adding /dev/null forces multi-file mode in any grep without relying on -H
+     being compiled into this busybox. Verified both ways.
+  ⚠️ Judge by OUTPUT, not exit code: grep returns 2 because some listed files are
+     missing, even when it found a match. The exit code says nothing here.
 EOF
 }
 
