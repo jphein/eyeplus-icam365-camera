@@ -8,6 +8,15 @@ committed beside the wav so the clip can always be rebuilt rather than rediscove
 
 Run:  python3 ack_soothing_chime.py     (writes chime16.wav, then ack_soothing.wav)
 
+AMPLITUDE IS EAR-SET, and only an ear can set it: 0.62 was JP's "too loud", so it is now
+0.28 (-6.9 dB, measured RMS 6624 -> 2990). Change this number freely; it is the one
+parameter with no correct value derivable from first principles.
+
+⚠️ DO NOT change the LENGTH while iterating volume. The 0.400 s duration is what keeps the
+device-hold at ~1.68 s and therefore clear of the ~2.5 s mic-open window. Amplitude is
+free; duration is load-bearing, and a "quick tweak" that shortens or lengthens the clip
+silently moves the ack back toward colliding with the prompt.
+
 MEASURED on the 57.x camera, 2026-08-10, three runs: this 0.400 s clip holds the ALSA
 device 1.67 / 1.70 / 1.68 s. That clears the ~2.5 s RTSP capture warm-up, so the ack
 finishes well before the mic opens and cannot collide with the "Yes?" prompt.
@@ -28,7 +37,7 @@ notes=[(523.25,0.00),(659.25,0.075),(783.99,0.15)]   # C5-E5-G5 gentle ascend
 total=int(sr*0.40); buf=np.zeros(total)
 for f,onset in notes:
     seg=note(f,0.26,P); s=int(sr*onset); e=min(s+len(seg),total); buf[s:e]+=seg[:e-s]
-buf/=np.max(np.abs(buf)); buf*=0.62
+buf/=np.max(np.abs(buf)); buf*=0.28   # 0.62 was TOO LOUD by JP's ear; -6.9 dB
 pcm=(buf*32767).astype('<i2')
 with wave.open('chime16.wav','wb') as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm.tobytes())
