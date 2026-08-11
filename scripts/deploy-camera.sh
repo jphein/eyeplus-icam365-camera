@@ -1,0 +1,429 @@
+#!/usr/bin/env bash
+# deploy-camera.sh — the camera-side half of the fleet installer.
+#
+# Puts the MQTT agent and its clips on one camera's persistent store and installs
+# the supervised boot hook, so the unit comes back by itself after a reboot or a
+# crash. Idempotent, reversible, and DRY-RUN BY DEFAULT.
+#
+#   deploy-camera.sh <name> <ip> [--label L] [--commit]
+#   deploy-camera.sh <name> <ip> --verify         # prove the install, write nothing
+#   deploy-camera.sh <name> <ip> --revert --commit
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+# WHAT THIS REFUSES TO DO, AND WHY EACH REFUSAL IS IN CODE RATHER THAN IN A DOC
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# 🔴 IT REFUSES TO WRITE A BROKER ACCOUNT THAT IS NOT SCOPED TO THIS CAMERA.
+#    JP's ruling (2026-08-10): scoped MQTT user first. The reason persistence needs
+#    it is that the hook puts credentials on camera flash, and these cameras
+#    disclose their admin password UNAUTHENTICATED on the VLAN (docs/security.md) —
+#    so flash creds are effectively public. A shared `jp` account there puts
+#    broker-wide write one unauth request away, which reaches the Battery-Emulator
+#    / BMW-pack bridge and every MQTT-discovered device in the homelab.
+#    ⚠️ The account actually in use today is `homeassistant` — HA's OWN service
+#    account, which is HIGHER privilege than `jp`, not lower. Anyone scoping a user
+#    while imagining it replaces `jp` will still ship HA's broker identity to a
+#    leaky device. So BOTH names are refused by name, here, at the point of action.
+#    A gate that lives only in a memory file is a gate that gets walked through.
+#
+# 🔴 IT REFUSES TO EDIT A BOOT HOOK IT CANNOT PROVE IS IN THE BOOT CHAIN.
+#    Two files in this repo disagree about where the hook goes: this script's own
+#    payload header says /bak/custom_pre_init.sh, scripts/card/agent-boot-hook.sh
+#    says /home/custom_pre_init.sh. Installing to the wrong one is not an error —
+#    it is a persistence feature that silently never runs, discovered weeks later
+#    by a camera that did not come back. So the target is GREPPED OUT of the vendor
+#    boot scripts rather than assumed, and an unproven target stops a commit.
+#
+# 🔴 IT VERIFIES BYTES, NOT EXIT CODES. `cp` reporting success is not proof — that
+#    lesson is already in dev/Makefile's `card` target, learned when builds were
+#    "staged" to a card that was physically in a camera at the time. md5 is compared
+#    on both ends for every artefact.
+#
+# ⚠️ APPLETS THAT DO NOT EXIST ON THIS FIRMWARE and must never appear in a remote
+#    command here: cut, stat, wc, pidof, timeout, diff, dirname, basename, nohup,
+#    setsid, nc, curl, wget. `which` reports all of them as present — it is lying;
+#    they are dangling busybox symlinks. Use: ls, awk, md5sum, sed, grep, head,
+#    tail, dd, date, touch, mkdir, ps, sleep. Notably `md5sum X | cut -f1` yields an
+#    EMPTY STRING and an empty-vs-empty comparison PASSES, so md5s are awk'd.
+#
+# TRANSPORT: the camera trusts the HA VM's dedicated ECDSA key, not this
+# workstation's. Set ICAM_VIA to the HA host and every camera command is run from
+# there. Nested SSH is against the general house rule and is unavoidable here —
+# the key exists in exactly one place and it is not this one.
+#   ICAM_VIA=ha-host  deploy-camera.sh wall 192.168.1.223 --commit
+# ⚠️ That address is a STAND-IN, like every address in this repo — it is public.
+#    Real addresses come from the gateway's DHCP reservations or realmwatch/fleet.yaml
+#    (gitignored), never from here. Pass the real one on the command line.
+# The camera's dropbear also needs two client overrides (it is hardened two ways):
+#   HostKeyAlgorithms=+ecdsa-sha2-nistp256 and MACs=+hmac-sha2-256.
+
+set -uo pipefail
+
+# ---- knobs ----------------------------------------------------------------
+STORE="${ICAM_STORE:-/bak/icam365}"      # persistent store on the camera
+HOOK="${ICAM_HOOK:-}"                     # boot hook; empty = discover it
+CAM_PORT="${ICAM_CAM_PORT:-2222}"
+VIA="${ICAM_VIA:-}"                       # HA host to hop through; empty = direct
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOOK_SRC="$REPO/scripts/bak/custom_pre_init.sh"
+BEGIN_MARK='# --- BEGIN icam365 agent supervisor'
+END_MARK='# --- END icam365 agent supervisor'
+
+# 🔴 THE ARTEFACT MANIFEST IS KEYED ON md5, NOT ON FILENAME — because the filenames
+#    actively mislead here. MEASURED 2026-08-11 (A-law decoded, RMS over the data
+#    chunk):
+#      ack_full.wav      RMS 10687  peak 98.4% FS  <- the rescaler SOURCE
+#      ack_soothing.wav  RMS  1069  peak  9.9% FS  <- JP's ear-approved 10% render
+#      icam365_ack.wav   RMS 13250  peak 60.9% FS  <- the OLD loud beep
+#    So the file NAMED like the ack is the one that must not be staged as the ack:
+#    it is ~22 dB louder than the chime JP approved after three rounds of tuning
+#    (0.62 -> 0.28 -> 0.10, "sounds great"). Picking by name-plausibility hands him
+#    back the thing he tuned away. Exactly 10x separates ack_full from ack_soothing,
+#    which is the arithmetic confirming which one is the source.
+declare -A SRC=(
+  [ack_full.wav]="dev/assets/ack_full.wav"
+  [ack.wav]="dev/assets/ack_soothing.wav"
+  [nope.wav]="dev/assets/icam365_nope.wav"
+)
+declare -A WANT_MD5=(
+  [ack_full.wav]="39bb8c390444"
+  [ack.wav]="5743cfd392a9"
+  [nope.wav]="046b637796eb"
+)
+AGENT_SRC="dev/build/icam365_mqtt_agent"
+
+# ---- args -----------------------------------------------------------------
+NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --label)      LABEL="${2:-}"; shift 2 ;;
+    --commit)     COMMIT=1; shift ;;
+    --revert)     REVERT=1; shift ;;
+    --verify-run) VERIFY_RUN=1; COMMIT=1; shift ;;
+    --no-hook)    SKIP_HOOK=1; shift ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 22 ;;
+    *) if [ -z "$NAME" ]; then NAME="$1"; elif [ -z "$IP" ]; then IP="$1";
+       else echo "unexpected argument: $1" >&2; exit 22; fi; shift ;;
+  esac
+done
+[ -n "$NAME" ] && [ -n "$IP" ] || { echo "usage: $0 <name> <ip> [--label L] [--commit]" >&2; exit 22; }
+[ -n "$LABEL" ] || LABEL="$NAME"
+
+ok()   { printf '  \033[32m✅\033[0m %s\n' "$*"; }
+bad()  { printf '  \033[31m🔴\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m⚠️\033[0m  %s\n' "$*"; }
+say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+die()  { bad "$*"; exit 1; }
+FAILED=0
+need() { if "$@"; then return 0; else FAILED=1; return 1; fi; }
+
+DRY="[dry-run] "
+[ "$COMMIT" = 1 ] && DRY=""
+
+# ---- transport ------------------------------------------------------------
+SSH_OPTS=(-p "$CAM_PORT" -o ConnectTimeout=8 -o BatchMode=yes
+          -o StrictHostKeyChecking=accept-new
+          -o HostKeyAlgorithms=+ecdsa-sha2-nistp256 -o MACs=+hmac-sha2-256)
+
+# cam_sh <command> — run a shell command ON THE CAMERA.
+cam_sh() {
+  if [ -n "$VIA" ]; then
+    ssh -o ConnectTimeout=8 -o BatchMode=yes "$VIA" \
+        "ssh $(printf '%q ' "${SSH_OPTS[@]}")root@$IP $(printf '%q' "$1")"
+  else
+    ssh "${SSH_OPTS[@]}" "root@$IP" "$1"
+  fi
+}
+
+# cam_put <local-file> <remote-path> — stream bytes in. No scp: the camera has a
+# minimal dropbear and `cat >` is the transport dev/README.md measured working.
+cam_put() {
+  if [ -n "$VIA" ]; then
+    ssh -o ConnectTimeout=8 -o BatchMode=yes "$VIA" \
+        "ssh $(printf '%q ' "${SSH_OPTS[@]}")root@$IP $(printf '%q' "cat > '$2'")" < "$1"
+  else
+    ssh "${SSH_OPTS[@]}" "root@$IP" "cat > '$2'" < "$1"
+  fi
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "1. Local artefacts — build and verify before touching anything remote"
+# ═══════════════════════════════════════════════════════════════════════════
+( cd "$REPO/dev" && make ) >/tmp/icam-build.log 2>&1 \
+  && ok "cross-build clean (dev/Makefile ABI check passed)" \
+  || { sed 's/^/    /' /tmp/icam-build.log; die "build failed"; }
+
+[ -f "$REPO/$AGENT_SRC" ] || die "$AGENT_SRC missing after a successful build"
+
+# 🔴 The ABI check in the Makefile already ran, but re-assert LINKAGE here: a
+#    -static build passes every ABI check and then silently loses select(),
+#    clock_gettime() and time() on this uClibc. That failure is invisible until
+#    the broker drops the client at 91 s with the timing code looking correct.
+if file "$REPO/$AGENT_SRC" | grep -q 'dynamically linked'; then
+  ok "agent is DYNAMICALLY linked (static breaks select/clock_gettime/time here)"
+else
+  need false; bad "agent is STATIC — refusing to deploy; see dev/README.md"
+fi
+
+for dst in "${!SRC[@]}"; do
+  s="$REPO/${SRC[$dst]}"
+  [ -f "$s" ] || { need false; bad "missing asset ${SRC[$dst]}"; continue; }
+  got="$(md5sum "$s" | awk '{print substr($1,1,12)}')"
+  if [ "$got" = "${WANT_MD5[$dst]}" ]; then
+    ok "$dst <- ${SRC[$dst]} (md5 $got)"
+  else
+    need false
+    bad "$dst <- ${SRC[$dst]}: md5 $got, manifest expects ${WANT_MD5[$dst]}"
+    warn "if this asset was INTENTIONALLY changed, re-measure its level before"
+    warn "updating the manifest — icam365_ack.wav is ~22 dB above JP's approved chime"
+  fi
+done
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "2. Hook payload — syntax-check the fragment LOCALLY, before it can brick a boot"
+# ═══════════════════════════════════════════════════════════════════════════
+[ -f "$HOOK_SRC" ] || die "hook source $HOOK_SRC missing"
+FRAG=$(mktemp /tmp/icam-frag.XXXXXX.sh)
+awk -v b="$BEGIN_MARK" -v e="$END_MARK" \
+    'index($0,b){f=1} f{print} index($0,e){f=0}' "$HOOK_SRC" > "$FRAG"
+grep -q "$BEGIN_MARK" "$FRAG" && grep -q "$END_MARK" "$FRAG" \
+  || die "could not extract the sentinel-delimited block from $HOOK_SRC"
+# Substitute the store path, then PROVE the substitution took — a sed that matches
+# nothing exits 0 and leaves the default silently in place.
+sed -i "s#^ICAM_BAK=.*#ICAM_BAK=$STORE#" "$FRAG"
+grep -q "^ICAM_BAK=$STORE\$" "$FRAG" || die "store-path substitution did not take"
+sh -n "$FRAG" && ok "sh -n clean ($(awk 'END{print NR}' "$FRAG") lines, store $STORE)" \
+              || { need false; bad "sh -n FAILED on the hook fragment"; }
+grep -nE '\b(nohup|setsid|pidof|cut|stat|wc|timeout|dirname|basename)\b' "$FRAG" \
+  | grep -v '^\s*[0-9]*:\s*#' >/tmp/icam-applet.txt 2>/dev/null
+if [ -s /tmp/icam-applet.txt ]; then
+  need false; bad "hook fragment calls an applet this firmware does not have:"
+  sed 's/^/      /' /tmp/icam-applet.txt
+else
+  ok "no missing-applet calls in the fragment (nohup/setsid/pidof/cut/stat/...)"
+fi
+
+[ "$FAILED" = 0 ] || die "local checks failed — nothing was sent to $NAME"
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "3. Credentials — the scoped-user gate"
+# ═══════════════════════════════════════════════════════════════════════════
+# Creds come from the environment, never from this repo and never from a file in
+# it. The deploy is what writes them to the camera; this is the only place they
+# touch disk on the device.
+MQTT_HOST="${MQTT_HOST:-}"; MQTT_PORT="${MQTT_PORT:-1883}"
+MQTT_USER="${MQTT_USER:-}"; MQTT_PASS="${MQTT_PASS:-}"
+if [ -z "$MQTT_USER" ] || [ -z "$MQTT_PASS" ] || [ -z "$MQTT_HOST" ]; then
+  warn "MQTT_HOST/MQTT_USER/MQTT_PASS not set — no credential file will be written"
+  warn "the hook installs fine without them and simply waits; the agent starts when"
+  warn "\$STORE/mqtt.cred appears. That is a legitimate staged state, not a failure."
+  WRITE_CRED=0
+else
+  WRITE_CRED=1
+  case "$MQTT_USER" in
+    homeassistant|jp|admin|mqtt)
+      bad "REFUSING: MQTT_USER='$MQTT_USER' is a shared/high-privilege account."
+      bad "This camera leaks its own storage to anyone on the VLAN, so writing that"
+      bad "account to its flash hands out broker-wide write. JP's ruling is a SCOPED"
+      bad "user per unit, ACL-limited to icam365/<mac>/# and its own discovery node."
+      bad "Note '$MQTT_USER' — the account in use today is homeassistant, HA's own"
+      bad "service identity, which is HIGHER privilege than jp, not lower."
+      exit 1 ;;
+  esac
+  ok "MQTT_USER='$MQTT_USER' is not a known shared account"
+  warn "this checks the NAME, not the ACL. It cannot prove the broker actually"
+  warn "restricts this user — verify the ACL broker-side (task #8) before trusting it."
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "4. Camera — reachability and boot-hook discovery"
+# ═══════════════════════════════════════════════════════════════════════════
+CAM_MAC="$(cam_sh 'cat /sys/class/net/wlan0/address 2>/dev/null' 2>/dev/null | tr -d '\r\n')"
+if [ -z "$CAM_MAC" ]; then
+  bad "cannot reach $NAME at $IP:$CAM_PORT${VIA:+ via $VIA} (or wlan0 has no MAC)"
+  [ "$COMMIT" = 1 ] && die "aborting"
+  warn "dry-run continues offline; remote steps below are printed, not proven"
+else
+  ok "reached $NAME — wlan0 MAC $CAM_MAC (the only per-unit identity these units have)"
+fi
+
+if [ -z "$HOOK" ] && [ -n "$CAM_MAC" ]; then
+  # Prove the hook is in the boot chain by finding a vendor script that CALLS it.
+  for cand in /bak/custom_pre_init.sh /home/custom_pre_init.sh; do
+    hit="$(cam_sh "grep -l 'custom_pre_init' /bak/start.sh /home/start.sh /bak/custom_init.sh /home/custom_init.sh 2>/dev/null | head -3; echo ---; grep -h 'custom_pre_init' /bak/start.sh /home/start.sh /bak/custom_init.sh /home/custom_init.sh 2>/dev/null | head -5")"
+    if printf '%s' "$hit" | grep -q "$cand"; then HOOK="$cand"; fi
+  done
+  if [ -n "$HOOK" ]; then
+    ok "boot hook proven in the vendor chain: $HOOK"
+  else
+    bad "could not PROVE any custom_pre_init.sh is called by the vendor boot chain."
+    bad "This repo disagrees with itself about the path (/bak vs /home), and an"
+    bad "install to the uncalled one is persistence that silently never runs."
+    bad "Pass ICAM_HOOK=<path> once you have confirmed it, or investigate start.sh."
+    [ "$COMMIT" = 1 ] && [ "$SKIP_HOOK" = 0 ] && die "refusing to guess"
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+if [ "$REVERT" = 1 ]; then
+  say "REVERT — remove the block and the store"
+  if [ "$COMMIT" = 1 ]; then
+    cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+    cam_sh "rm -rf '$STORE'"
+    ok "block removed, store deleted. The running agent is left alone — kill it"
+    ok "explicitly if you want it gone now; a revert should not blind JP's button"
+    ok "without him asking for that."
+  else
+    echo "  ${DRY}sed -i '/BEGIN.../,/END.../d' $HOOK   then  sh -n $HOOK"
+    echo "  ${DRY}rm -rf $STORE"
+  fi
+  exit 0
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "5. Stage artefacts to $STORE  (${DRY:-committing})"
+# ═══════════════════════════════════════════════════════════════════════════
+stage() { # stage <local> <remote-name>
+  local l="$1" r="$STORE/$2"
+  local lmd5; lmd5="$(md5sum "$l" | awk '{print $1}')"
+  if [ "$COMMIT" != 1 ]; then
+    echo "  ${DRY}put $(printf '%8s' "$(ls -l "$l" | awk '{print $5}')")B -> $r  (md5 ${lmd5:0:12})"
+    return 0
+  fi
+  cam_put "$l" "$r" || { need false; bad "transfer failed: $r"; return 1; }
+  # md5 awk'd on BOTH ends — `cut` is missing on the camera and yields an empty
+  # string, and empty == empty PASSES. That check has already been fooled once.
+  local rmd5; rmd5="$(cam_sh "md5sum '$r' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+  if [ -n "$rmd5" ] && [ "$rmd5" = "$lmd5" ]; then
+    ok "$2 md5 identical on both ends (${lmd5:0:12})"
+  else
+    need false; bad "$2 md5 MISMATCH: local $lmd5 remote '${rmd5:-<empty>}'"
+  fi
+}
+
+[ "$COMMIT" = 1 ] && cam_sh "mkdir -p '$STORE' && chmod 700 '$STORE'"
+stage "$REPO/$AGENT_SRC" "icam365_mqtt_agent"
+for dst in ack_full.wav ack.wav nope.wav; do stage "$REPO/${SRC[$dst]}" "$dst"; done
+
+# Label: plain file, deliberately not inside the 0600 cred file. Not a secret, and
+# it must be editable without handling credentials.
+if [ "$COMMIT" = 1 ]; then
+  cam_sh "printf '%s' '$LABEL' > '$STORE/label'"
+  got="$(cam_sh "cat '$STORE/label' 2>/dev/null" | tr -d '\r\n')"
+  [ "$got" = "$LABEL" ] && ok "label '$LABEL' -> HA device \"iCam365 $LABEL\" (entity_ids icam365_${LABEL//[^A-Za-z0-9]/_}_*)" \
+                        || { need false; bad "label readback '$got' != '$LABEL'"; }
+else
+  echo "  ${DRY}label '$LABEL' -> HA device \"iCam365 $LABEL\""
+fi
+
+if [ "$WRITE_CRED" = 1 ]; then
+  if [ "$COMMIT" = 1 ]; then
+    # Written via a heredoc on stdin so the password never appears in an argv the
+    # camera's own `ps` would show to anyone who can run it.
+    printf 'MQTT_HOST=%s\nMQTT_PORT=%s\nMQTT_USER=%s\nMQTT_PASS=%s\n' \
+      "$MQTT_HOST" "$MQTT_PORT" "$MQTT_USER" "$MQTT_PASS" \
+      | { if [ -n "$VIA" ]; then ssh -o BatchMode=yes "$VIA" \
+             "ssh $(printf '%q ' "${SSH_OPTS[@]}")root@$IP $(printf '%q' "cat > '$STORE/mqtt.cred'; chmod 600 '$STORE/mqtt.cred'")";
+          else ssh "${SSH_OPTS[@]}" "root@$IP" "cat > '$STORE/mqtt.cred'; chmod 600 '$STORE/mqtt.cred'"; fi; }
+    ok "credentials written 0600 (containment is the broker ACL, NOT this mode)"
+  else
+    echo "  ${DRY}write $STORE/mqtt.cred 0600 for user '$MQTT_USER'"
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "6. Install the boot hook — idempotent, backed up, syntax-checked ON the camera"
+# ═══════════════════════════════════════════════════════════════════════════
+if [ "$SKIP_HOOK" = 1 ]; then
+  warn "--no-hook: artefacts staged, boot hook untouched"
+elif [ "$COMMIT" != 1 ]; then
+  echo "  ${DRY}cp $HOOK $HOOK.icam.bak            (once; never overwritten)"
+  echo "  ${DRY}sed -i '/BEGIN/,/END/d' $HOOK      (idempotent: drop any old block)"
+  echo "  ${DRY}append $(awk 'END{print NR}' "$FRAG") lines between sentinels"
+  echo "  ${DRY}sh -n $HOOK                        (🔴 revert on failure)"
+else
+  # Back up ONCE. Re-backing-up on every run would overwrite the pristine vendor
+  # copy with an already-modified one on the second deploy, quietly destroying the
+  # only clean rollback — an idempotent operation that is not idempotent in effect.
+  cam_sh "[ -f '$HOOK.icam.bak' ] || cp '$HOOK' '$HOOK.icam.bak'"
+  ok "pristine backup at $HOOK.icam.bak (kept, never overwritten)"
+  # Remove any previous block first: that is what makes re-running safe rather
+  # than stacking a second supervisor loop that fights the first for the agent.
+  cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK'"
+  cam_put "$FRAG" "$STORE/.frag.sh"
+  cam_sh "cat '$STORE/.frag.sh' >> '$HOOK' && rm -f '$STORE/.frag.sh'"
+  # 🔴 A boot hook that does not parse is a camera that may not boot, and the
+  #    recovery is a ladder and a card. Check on the device, and roll back to the
+  #    pristine copy on any doubt.
+  if cam_sh "sh -n '$HOOK' && echo SYNTAX_OK" | grep -q SYNTAX_OK; then
+    ok "sh -n clean ON THE CAMERA after append"
+  else
+    bad "sh -n FAILED on the camera — restoring $HOOK.icam.bak"
+    cam_sh "cp '$HOOK.icam.bak' '$HOOK'"
+    die "hook restored; nothing left installed"
+  fi
+  n="$(cam_sh "grep -c '$BEGIN_MARK' '$HOOK'" | tr -d '\r\n')"
+  [ "$n" = "1" ] && ok "exactly one supervisor block present (idempotent)" \
+                 || { need false; bad "$n blocks present — expected 1"; }
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+say "7. Validate WITHOUT rebooting"
+# ═══════════════════════════════════════════════════════════════════════════
+# 🔑 The whole point of the hook is a path that only runs at boot — so the only
+#    way to test it without a reboot is to RECREATE the post-reboot state: kill the
+#    agent, delete the tmpfs artefacts, and run the supervisor's restore body by
+#    hand. A reboot to test persistence is not free here: this unit self-reboots on
+#    its own schedule already, and a deliberate one during JP's evening takes his
+#    button away for the recovery window.
+if [ "$VERIFY_RUN" != 1 ]; then
+  echo "  not run. It kills and respawns the agent, so JP's button is dead for a few"
+  echo "  seconds — that is his voice assistant, so it is opt-in, never automatic."
+  echo "  run:  $0 $NAME $IP --verify-run"
+else
+  warn "simulating a reboot: killing the agent and clearing the tmpfs artefacts"
+  # Kill by PID from `ps`, awk'd. NOT pkill/killall (absent), NOT pidof (absent).
+  cam_sh "for p in \$(ps 2>/dev/null | grep '[i]cam365_mqtt' | awk '{print \$1}'); do kill \$p 2>/dev/null; done
+          rm -f /tmp/icam365_mqtt_agent /tmp/ha-tts/ack.wav /tmp/ha-tts/ack_full.wav /tmp/ha-tts/nope.wav
+          sleep 1"
+  post="$(cam_sh "ls /tmp/icam365_mqtt_agent /tmp/ha-tts/ack_full.wav 2>/dev/null; ps 2>/dev/null | grep -c '[i]cam365_mqtt'")"
+  if printf '%s' "$post" | grep -q 'icam365_mqtt_agent'; then
+    need false; bad "could not clear the tmpfs state — aborting before the restore test"
+  else
+    ok "post-reboot state recreated (binary gone, clips gone, agent stopped)"
+    # Run the REAL restore body once — the same function the boot loop calls, not a
+    # copy of it. No resident supervisor is required and none is left behind.
+    cam_put "$FRAG" "$STORE/.verify.sh"
+    out="$(cam_sh "ICAM_ONESHOT=1 sh '$STORE/.verify.sh' 2>&1; rm -f '$STORE/.verify.sh'")"
+    [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /'
+    miss=""
+    for f in /tmp/icam365_mqtt_agent /tmp/ha-tts/ack_full.wav /tmp/ha-tts/ack.wav /tmp/ha-tts/nope.wav; do
+      cam_sh "[ -f '$f' ] && echo yes" | grep -q yes || miss="$miss $f"
+    done
+    [ -z "$miss" ] && ok "all four artefacts restored from $STORE" \
+                   || { need false; bad "NOT restored:$miss"; }
+    if cam_sh "ps 2>/dev/null | grep -q '[i]cam365_mqtt' && echo UP" | grep -q UP; then
+      ok "agent process is running after the simulated reboot"
+    else
+      need false; bad "agent did NOT start — see /tmp/icam365-agent.log on the camera"
+    fi
+    cam_sh "tail -3 /tmp/icam365-watchdog.log 2>/dev/null" | sed 's/^/      wd: /'
+    # 🔴 A RUNNING PROCESS IS NOT A WORKING BUTTON, and this script must not imply
+    #    it is. An agent that starts but never authenticates leaves the retained
+    #    "online" from its previous session in place and never arms a Last Will, so
+    #    the broker, HA and this check would all look healthy over a dead control
+    #    plane. The broker leg is confirmed in HA, not from here.
+    warn "process ≠ connected. Confirm by EFFECT in HA: the device's entities go"
+    warn "available and icam365/$( [ -n "$CAM_MAC" ] && printf '%s' "${CAM_MAC//:/}" || printf '<mac>')/status carries a fresh retained 'online'."
+  fi
+fi
+
+say "Summary"
+echo "  unit:        $NAME ($IP)  label '$LABEL'"
+echo "  store:       $STORE"
+echo "  hook:        ${HOOK:-<undiscovered>}"
+echo "  mode:        $([ "$COMMIT" = 1 ] && echo COMMITTED || echo 'DRY RUN — nothing changed')"
+echo "  revert:      $0 $NAME $IP --revert --commit"
+rm -f "$FRAG"
+[ "$FAILED" = 0 ] || exit 1
