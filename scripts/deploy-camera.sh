@@ -95,6 +95,9 @@ AGENT_SRC="dev/build/icam365_mqtt_agent"
 # ---- args -----------------------------------------------------------------
 NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0 PROBE_HOOK=0
 ACCEPT_SHARED="${ICAM_ACCEPT_SHARED_CRED:-0}"
+# The ONE account JP's 2026-08-11 decision actually covers. The override below is
+# scoped to this name, not to "shared accounts" as a class — see the gate.
+DECIDED_SHARED_ACCOUNT=homeassistant
 while [ $# -gt 0 ]; do
   case "$1" in
     --label)              LABEL="${2:-}"; shift 2 ;;
@@ -306,6 +309,32 @@ else
   WRITE_CRED=1
   case "$MQTT_USER" in
     homeassistant|jp|admin|mqtt)
+      # 🔴 THE OVERRIDE IS SCOPED TO THE DECIDED ACCOUNT, NOT TO "shared accounts"
+      #    AS A CLASS. JP decided 'homeassistant'. A blanket flag waves through
+      #    'jp' — the Battery-Emulator's credential — under a decision that never
+      #    covered it, and leaking that one reaches the BMW pack bridge (GoodWe
+      #    "No battery"; a BE reboot opens the pack contactors).
+      #
+      #    MEASURED 2026-08-11: it did exactly that. `--accept-shared-cred` with
+      #    MQTT_USER=jp exited 0 while PRINTING "you are outside the recorded
+      #    decision". 🔑 A boundary that announces itself and then steps over it is
+      #    a WARNING, NOT A GATE — and it reads as a gate to everyone downstream,
+      #    which is worse than having neither.
+      #
+      #    So: consent is per-account. Widening the decision means editing
+      #    DECIDED_SHARED_ACCOUNT above, which is a diff someone reviews, rather
+      #    than a flag someone types at 2am.
+      if [ "$MQTT_USER" != "$DECIDED_SHARED_ACCOUNT" ]; then
+        bad "REFUSING: --accept-shared-cred covers '$DECIDED_SHARED_ACCOUNT' ONLY."
+        bad "MQTT_USER='$MQTT_USER' is outside JP's recorded decision, and the"
+        bad "override does not stretch to it. This is not a flag you can widen at"
+        bad "the command line — it is a decision that needs JP."
+        [ "$MQTT_USER" = jp ] && {
+          bad "'jp' in particular is the Battery-Emulator / BMW-pack credential."
+          bad "Leaking it reaches the pack bridge, and that has physical consequences."
+        }
+        exit 1
+      fi
       if [ "$ACCEPT_SHARED" != 1 ]; then
         bad "REFUSING: MQTT_USER='$MQTT_USER' is a shared/high-privilege account."
         bad "This camera leaks its own storage to anyone on the VLAN, so writing that"

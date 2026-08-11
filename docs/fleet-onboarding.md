@@ -190,8 +190,29 @@ leaves the production broker untouched.
 deploy-camera.sh <name> <ip> [--label <slug>] [--commit]   # DRY RUN by default
 deploy-camera.sh <name> <ip> --verify-run                   # prove persistence, no reboot
 deploy-camera.sh <name> <ip> --revert --commit
+deploy-camera.sh <name> <ip> --accept-shared-cred            # REQUIRED today — see below
 ICAM_VIA=<ha-host>    # hop through the HA VM, which holds the authorised key
 ```
+
+🔴 **`--accept-shared-cred` is required for every unit deployed today, and the usage
+line above is incomplete without it.** JP's 2026-08-11 decision ships the shared
+`homeassistant` credential, and the script **refuses shared accounts by name** — so
+following this stage verbatim without the flag ends in `exit 1`. The refusal names the
+flag, so you can discover it by hitting it; this line saves you the round trip.
+
+**It is a consent gate, not an obstacle — do not "fix" the refusal.** Taking the flag
+prints the full exposure, the condition JP accepted it under, and the condition's
+**expiry** (*if broker authorisation is fixed, or a side broker appears, a scoped user
+starts buying real containment and this override should stop being used*).
+
+⚠️ **The override is scoped to `homeassistant` ONLY** — the one account the decision
+covers. `jp`, `admin` and `mqtt` are refused *even with the flag*, because JP's decision
+never covered them and `jp` in particular is the Battery-Emulator / BMW-pack credential.
+🔑 It did not always behave that way: **measured 2026-08-11, the flag waved `jp` through
+with `exit 0` while printing "you are outside the recorded decision"** — a boundary that
+announced itself and then stepped over it, which reads as a gate to everyone downstream.
+Widening the decision now means editing `DECIDED_SHARED_ACCOUNT` — a diff someone
+reviews, rather than a flag someone types at 2am.
 
 🔴 **Pass `--label <slug>`.** Unlabelled, the device is named after its MAC and HA
 derives `icam365_<macflat>_*` entity_ids — so the HA package, the dashboard and the
