@@ -260,6 +260,37 @@ loses `select`/`clock_gettime` on this uClibc); a fragment referencing applets t
 busybox lacks. It md5-verifies both ends with `awk` rather than `cut` — 🔑 `cut` is
 absent here, yields an empty string, and **empty == empty passes**.
 
+### 🔴 The ssh channel varies PER UNIT — measured on the second unit, the hard way
+
+**MEASURED 2026-08-11, first time two units were compared:** the new unit offered an
+**rsa-only host key**, while the reference unit offers **ecdsa + rsa**. The audio helper's
+`ssh_argv` is a fixed argv list with `StrictHostKeyChecking=accept-new` but, at the time,
+no `HostKeyAlgorithms=+ssh-rsa` — so on the reference unit OpenSSH picked ecdsa and
+everything worked, and on the new unit there was no mutually acceptable host key type and
+it **failed fast**.
+
+The component calls that helper for **both** the startup gain read **and** playback, so
+one missing option killed both. Visible symptom: the `media_player`'s own `gain` attribute
+stuck at `null` while the MQTT gain entity read a healthy `35` — **two channels reporting
+the same quantity, only one of them working.** Everything else looked perfect.
+
+🔑 **The masking lesson, which is the transferable part: a hand-run ssh test with sensible
+options PASSED.** "HA Core reaches the camera" was *true* and *irrelevant* — the question
+was whether **this program's invocation** reaches it. So the rule that ssh claims must name
+*which client* sharpens: **name which INVOCATION.** A human's `ssh` and a program's
+hardcoded argv are two different clients living in the same container, and the human's is
+the more capable one — so the manual check is biased toward passing.
+
+⚠️ **Two different things are called `ssh-rsa` here, and conflating them retires a good
+decision.** The **user key** is ECDSA on purpose: dropbear's `ssh-rsa` *user* keys are
+SHA-1 and OpenSSH keeps deprecating them, so that choice stands untouched. What varies per
+unit is the **host key**. Only the host-key claim was falsified.
+
+⇒ **For the next unit: check the host key, do not assume it.** A channel that "does not
+carry a time bomb" was a measurement on one camera stated as a property of the channel —
+this repo's signature failure mode, and it cost a dead playback leg that presented as a
+healthy camera.
+
 ### Open, and honest about it
 
 - 🔴 **Persistence is BLOCKED** on the broker question in stage 5, and the measurement
@@ -427,6 +458,19 @@ occurrence, so a months-old recurring warning looks brand new.
 *before* prompting and refuses anything that has not advanced. A frozen reference would
 let a press from hours ago certify today's deploy — that near-miss has already happened
 here, with a previous run's number one step from being reported as this run's measurement.
+
+**4. Stage C reads the component's OWN attribute — it does not test ssh itself.** ✅ This
+earned its keep on the first real unit (2026-08-11): the `media_player`'s `gain` attribute
+sat at `null` because the helper's fixed ssh invocation could not negotiate that unit's
+rsa-only host key, and **a hand-run ssh test with sensible options passed at the same
+moment.** Had the harness shelled out to `ssh` itself — the obvious way to "test the
+channel" — it would have supplied working options, reported success, and inherited exactly
+the blind spot of the manual check it exists to cross-examine.
+
+🔑 **The general form: to check whether a program's channel works, read the effect the
+program produced — never reconstruct the channel yourself.** A reconstruction is a
+different client with different options, and it is biased toward passing, because whoever
+writes it knows which options are needed.
 
 ### What the harness cannot settle
 

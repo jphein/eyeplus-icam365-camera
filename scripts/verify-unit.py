@@ -338,6 +338,24 @@ async def stage_c_speaker(ha: HA, rep: Report, slug: str, ip: str | None) -> Non
        `icam365_audio.py status --host <ip>` inside HA Core, which reports ssh
        separately from the CGI; it is in the runbook, deliberately not automated
        here, because "verify" should not be a thing that can wake the house.
+
+    ✅ BUT `gain` IS A REAL SIGNAL ABOUT THAT CHANNEL, and it earned its keep on the
+       first second unit (2026-08-11). `gain` is set only when the component's own
+       helper call SUCCEEDS, so `None` means that channel has never once worked.
+       On the wall it sat at `None` while the MQTT gain entity read a healthy 35 —
+       two channels reporting the same quantity, one of them dead. Cause was the
+       unit's rsa-only host key against a fixed `ssh_argv` that lacked
+       `HostKeyAlgorithms=+ssh-rsa`; the component calls that helper for both the
+       gain read AND playback, so the tap would have been chime-then-silence.
+
+    🔑 SO: READ THE COMPONENT'S OWN ATTRIBUTE — NEVER RECONSTRUCT THE CHANNEL HERE.
+       At that same moment a hand-run ssh test WITH sensible options passed. Any
+       `ssh` this file shelled out to would have supplied working options too,
+       reported success, and inherited the exact blind spot of the manual check it
+       exists to cross-examine. To check whether a program's channel works, read
+       the effect the program produced; a reconstruction is a different client, and
+       it is biased toward passing because its author knows which options are
+       needed.
     """
     eid = f"media_player.icam365_{slug}_speaker"
     st = await _state(ha, eid)
