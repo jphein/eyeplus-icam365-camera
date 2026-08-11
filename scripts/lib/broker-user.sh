@@ -99,10 +99,12 @@ warn() { printf '\033[33m⚠️  %s\033[0m\n' "$*"; }
 
 # ── args ──────────────────────────────────────────────────────────────────────
 SLUG=""; MACIN=""; OUTDIR=""; BROKER_HOST="${ICAM365_BROKER_HOST:-}"; DO_VAULT=0
+USER_OVERRIDE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out)         OUTDIR="${2:?--out needs a path}"; shift 2 ;;
     --broker-host) BROKER_HOST="${2:?--broker-host needs a host}"; shift 2 ;;
+    --user)        USER_OVERRIDE="${2:?--user needs a name}"; shift 2 ;;
     --vault)       DO_VAULT=1; shift ;;
     -h|--help)     sed -n '1,110p' "$0"; exit 0 ;;
     -*)            die "unknown flag: $1" ;;
@@ -123,7 +125,22 @@ done
 MACFLAT="$(printf '%s' "$MACIN" | tr -d ':-' | tr '[:upper:]' '[:lower:]')"
 [[ "$MACFLAT" =~ ^[0-9a-f]{12}$ ]] || die "macflat must be 12 hex chars after stripping ':' and '-' (got: $MACIN)"
 
-MQTT_USER="icam365-${MACFLAT}"
+# Broker USERNAME defaults to the MAC-derived form, but is overridable with --user.
+# 🔑 The username is NOT the device identity — the agent's MQTT client-id stays
+#    MAC-derived (measured on the reference unit: `icam365-<macflat>`), so broker
+#    logs remain per-unit exact regardless of what this is called. What the
+#    username has to be good at is a different job: being recognised by a human
+#    at the moment they revoke it, in an add-on YAML, at speed. `icam365-wall`
+#    survives that; `icam365-<macflat>` is eyeballed wrong.
+#    Runbook stage 0 already makes the slug the fleet's naming key.
+# ⚠️ The tradeoff, stated because it is the kind that expires quietly: a
+#    slug-named credential follows the NAME, not the device. Reuse a slug for a
+#    different physical unit and the old unit's credential silently fits it.
+MQTT_USER="${USER_OVERRIDE:-icam365-${MACFLAT}}"
+# Validated even though we generated most of it: this string is interpolated into
+# a YAML value and an ACL line. Same injection reasoning as MACFLAT below.
+[[ "$MQTT_USER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] \
+  || die "--user must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ (got: $MQTT_USER)"
 DEV_ID="icam365_${MACFLAT}"
 OUTDIR="${OUTDIR:-${XDG_RUNTIME_DIR:-/tmp}/icam365-broker/${SLUG}-${MACFLAT}}"
 
