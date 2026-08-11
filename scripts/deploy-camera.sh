@@ -232,8 +232,23 @@ else
       exit 1 ;;
   esac
   ok "MQTT_USER='$MQTT_USER' is not a known shared account"
-  warn "this checks the NAME, not the ACL. It cannot prove the broker actually"
-  warn "restricts this user — verify the ACL broker-side (task #8) before trusting it."
+  # 🔴 DO NOT LET THIS READ AS CONTAINMENT. It checks the NAME and nothing else.
+  #    MEASURED 2026-08-11 (scripts/lib/broker-user.sh): HA's Mosquitto add-on has
+  #    authentication and NO AUTHORISATION. mosquitto-go-auth's http backend is a
+  #    local nginx whose entire policy is `location = /superuser { return 200; }` —
+  #    every authenticated user is a superuser, superusers bypass ACL evaluation,
+  #    and go-auth grants if any backend grants. So the files ACL is never the
+  #    deciding vote: `jp` subscribed to `#` and received another device's traffic.
+  #    ⇒ A SCOPED USER IS TODAY SCOPED IN NAME ONLY. This gate stops the specific
+  #    mistake of shipping HA's own identity to a leaky device, which is worth
+  #    doing — but it does NOT yet deliver the containment JP's ruling was for.
+  #    The natural check ("can the scoped user reach its own topics?") passes
+  #    whether or not the ACL works, so it cannot be the thing that clears this.
+  bad "BUT: the broker's ACL is MEASURED INERT — every authenticated user is a"
+  bad "superuser (nginx /superuser returns 200). A scoped user is currently"
+  bad "scoped in NAME ONLY, so flash creds still imply broker-wide write."
+  warn "This gate prevents shipping HA's own identity; it does not yet deliver"
+  warn "JP's containment. Fix authorisation broker-side before relying on it."
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
