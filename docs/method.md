@@ -1524,6 +1524,30 @@ an over-claim with an under-claim pointing the other way.**
 > corpus](#-the-checker-is-code-too--and-an-ad-hoc-one-is-unverified-code-carrying-authority)* — **the
 > data is telling you about the apparatus, and it reads exactly like a result.**
 
+### 🔑 When the instrument is the bottleneck, look for a different OBSERVABLE
+
+**A question you cannot answer with the instrument you reached for is a reason to look for a
+different observable — not only for a better instrument.**
+
+**Two worked cases, both of which had been declared to need an ear:**
+
+| stuck on | what actually answered it |
+|---|---|
+| *is the audio truncated?* — two recordings failed, both measuring room noise, one printing a confident wrong answer | **how long is the device occupied?** — needed no audio at all |
+| *is it slow playback or a silent hold?* — indistinguishable by listening | **how does the excess SCALE with clip length?** — the two predict different scaling |
+
+🔑 **In both, the conclusion was reachable through a channel that wasn't blocked.** The ear was
+unavailable and noisy; occupancy and scaling each constrained the same conclusion without it.
+
+⚠️ **Limit, or this becomes "never fix your tools."** Sometimes the instrument genuinely is the
+answer, and improving it is the right move. **The point is narrower: the instrument is one variable
+among several, and it is the one people vary first — because it is the one they can see.** ✅ **Ask
+what else would have to be true, and whether anything else is already measurable.**
+
+⚠️ **Distinct from *[check for telemetry you are already emitting](audio-media.md#-the-fit-re-derived--and-requirement-3-is-now-met)*, which is a different move.** That one changes **where you look** for the
+same observable. This one changes **what you measure.** Keeping them separate matters: they fail for
+different reasons and they are found by different questions.
+
 ### ⚠️ An inconclusive test should DOWNGRADE a claim, not be routed around
 
 **Worked case.** The right experiment was identified, run, and returned an inconclusive result — the
