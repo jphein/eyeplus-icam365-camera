@@ -365,6 +365,49 @@ MQTT_USER="${MQTT_USER:-}"; MQTT_PASS="${MQTT_PASS:-}"
 if [ -z "$MQTT_USER" ] || [ -z "$MQTT_PASS" ] || [ -z "$MQTT_HOST" ]; then
   warn "MQTT_HOST/MQTT_USER/MQTT_PASS not set — no credential file will be written"
   WRITE_CRED=0
+  # 🔑 GATE FIRST, INSPECT SECOND — and that order is a bug fix, not tidiness.
+  #    This gate used to sit AFTER the leftover-credential inspection below, which
+  #    meant a hook-installing deploy printed a green
+  #    "✅ 'X' is not a known shared account — leaving it in place"
+  #    and was then refused two lines later. A cheerful line contradicted by the
+  #    outcome, which is the exact defect I fixed in the shared-cred gate earlier
+  #    tonight and reproduced here within the hour.
+  #    It also misled two readers: reviewing the `case` arm in isolation says
+  #    "named and proceeds", because what decides the run is a gate AFTER the esac.
+  #    Reading the right lines and still getting the outcome wrong is
+  #    reachability-vs-evaluation one more time — so the gate now runs before there
+  #    is anything to misread, and the leftover is only inspected on paths that
+  #    actually continue.
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 🔴 NO CREDENTIAL, NO HOOK. THE ARTIFACT IS THIS RUN'S BY CONSTRUCTION.
+  # ═══════════════════════════════════════════════════════════════════════════
+  # This is the stronger form of the fix, and it is available because "always write"
+  # cannot be done literally — the tool cannot write a credential it was not given.
+  # What it CAN do is refuse to create or relaunch persistence without one.
+  #
+  # Installing the hook (or --verify-run, which kills the agent and relaunches it
+  # from the store) means committing to an identity that will authenticate on every
+  # future boot. If this run supplies that identity, md5-verify proves the flash
+  # holds OUR credential and no provenance judgement about a leftover is ever needed:
+  # the artifact is this run's BY CONSTRUCTION rather than BY INSPECTION.
+  #
+  # ⚠️ RETIRING A CLAIM OF MY OWN. This branch used to say the hook installing
+  #    without creds and waiting for mqtt.cred to appear was "a legitimate staged
+  #    state, not a failure." That was my assertion, never a workflow anyone used,
+  #    and it is precisely the affordance that made the stale-cred hazard reachable.
+  #    An unused affordance that creates a hazard is not a feature.
+  #
+  # --no-hook remains the escape for a store-only refresh, which is exactly what
+  # deploy-agent.sh --reuse-argv uses — that mode never handles secrets by design, so
+  # it must stay able to run without them.
+  if [ "$COMMIT" = 1 ] && [ "$SKIP_HOOK" != 1 ] && [ "$REVERT" != 1 ]; then
+    bad "REFUSING: installing the boot hook commits this camera to a credential on"
+    bad "every future boot, and none was supplied. Without it this run cannot make the"
+    bad "flash hold a credential it can vouch for — it could only inspect whatever is"
+    bad "already there and hope. Pass MQTT_HOST/MQTT_USER/MQTT_PASS."
+    bad "For a store-only refresh that leaves the existing hook alone, use --no-hook."
+    exit 1
+  fi
   # ═══════════════════════════════════════════════════════════════════════════
   # 🔴 THE OTHER HALF OF THE STALE-CRED HOLE, AND THE GATE COULD NOT SEE IT.
   # ═══════════════════════════════════════════════════════════════════════════
@@ -412,36 +455,7 @@ if [ -z "$MQTT_USER" ] || [ -z "$MQTT_PASS" ] || [ -z "$MQTT_HOST" ]; then
         ok "'$existing_user' is not a known shared account — leaving it in place" ;;
     esac
   fi
-  # ═══════════════════════════════════════════════════════════════════════════
-  # 🔴 NO CREDENTIAL, NO HOOK. THE ARTIFACT IS THIS RUN'S BY CONSTRUCTION.
-  # ═══════════════════════════════════════════════════════════════════════════
-  # This is the stronger form of the fix, and it is available because "always write"
-  # cannot be done literally — the tool cannot write a credential it was not given.
-  # What it CAN do is refuse to create or relaunch persistence without one.
-  #
-  # Installing the hook (or --verify-run, which kills the agent and relaunches it
-  # from the store) means committing to an identity that will authenticate on every
-  # future boot. If this run supplies that identity, md5-verify proves the flash
-  # holds OUR credential and no provenance judgement about a leftover is ever needed:
-  # the artifact is this run's BY CONSTRUCTION rather than BY INSPECTION.
-  #
-  # ⚠️ RETIRING A CLAIM OF MY OWN. This branch used to say the hook installing
-  #    without creds and waiting for mqtt.cred to appear was "a legitimate staged
-  #    state, not a failure." That was my assertion, never a workflow anyone used,
-  #    and it is precisely the affordance that made the stale-cred hazard reachable.
-  #    An unused affordance that creates a hazard is not a feature.
-  #
-  # --no-hook remains the escape for a store-only refresh, which is exactly what
-  # deploy-agent.sh --reuse-argv uses — that mode never handles secrets by design, so
-  # it must stay able to run without them.
-  if [ "$COMMIT" = 1 ] && [ "$SKIP_HOOK" != 1 ] && [ "$REVERT" != 1 ]; then
-    bad "REFUSING: installing the boot hook commits this camera to a credential on"
-    bad "every future boot, and none was supplied. Without it this run cannot make the"
-    bad "flash hold a credential it can vouch for — it could only inspect whatever is"
-    bad "already there and hope. Pass MQTT_HOST/MQTT_USER/MQTT_PASS."
-    bad "For a store-only refresh that leaves the existing hook alone, use --no-hook."
-    exit 1
-  fi
+
 else
   WRITE_CRED=1
   case "$MQTT_USER" in
