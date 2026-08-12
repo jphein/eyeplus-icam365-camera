@@ -268,6 +268,54 @@ prove_reachable() {
   return 1
 }
 
+# ═══════════════════════════════════════════════════════════════════════════
+# 🔴 THE TAG VERIFIES COMMITTED HISTORY. THE WORKING TREE IS WHAT RUNS.
+# ═══════════════════════════════════════════════════════════════════════════
+# team-lead caught this by checking `git status` before a deploy: `deploy-floor` at
+# the right commit AND `M scripts/deploy-camera.sh` were true at the same moment. The
+# tag is a claim about what is committed; a deploy executes what is on disk. Both
+# statements were correct and only one of them was about the thing about to run.
+#
+# 🔑 That is the same shape as everything else here — a name standing in for the
+#    thing itself — and it lands on the mechanism I built to fix the previous
+#    instance of it. A floor tag stops you running a STALE tool. It says nothing
+#    about running a HALF-EDITED one.
+#
+# So the tool checks itself, rather than asking an operator to remember a second
+# command at 5am. Escape hatch is explicit and named for what it is: the test loop in
+# this repo runs --commit against fake cameras with a dirty tree constantly, and that
+# is legitimate — but it should have to say so.
+self_check() {
+  command -v git >/dev/null 2>&1 || { warn "git absent — cannot self-check the tree"; return 0; }
+  git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  local dirty floor
+  dirty="$(git -C "$REPO" status --porcelain -- \
+            scripts/deploy-camera.sh scripts/deploy-agent.sh scripts/bak/custom_pre_init.sh 2>/dev/null)"
+  if [ -n "$dirty" ]; then
+    bad "REFUSING: the deploy scripts have UNCOMMITTED changes, and a deploy runs the"
+    bad "working tree, not the tag. You would be putting a half-edited tool into flash."
+    printf '%s\n' "$dirty" | sed 's/^/      /'
+    bad "Commit them (and move deploy-floor), or ICAM_ALLOW_DIRTY=1 to proceed knowingly."
+    return 1
+  fi
+  ok "deploy scripts are clean — the tree matches committed history"
+  if git -C "$REPO" rev-parse -q --verify deploy-floor >/dev/null 2>&1; then
+    if git -C "$REPO" merge-base --is-ancestor deploy-floor HEAD 2>/dev/null; then
+      floor="$(git -C "$REPO" log --oneline -1 deploy-floor 2>/dev/null)"
+      ok "HEAD is at or above deploy-floor ($floor)"
+    else
+      bad "REFUSING: HEAD is BELOW deploy-floor — this checkout predates a fix that"
+      bad "matters. git log --oneline -1 deploy-floor, then update."
+      return 1
+    fi
+  fi
+  return 0
+}
+if [ "$COMMIT" = 1 ] && [ "${ICAM_ALLOW_DIRTY:-0}" != 1 ]; then
+  say "0. Self-check — is the tool about to run the code we think it is?"
+  self_check || exit 1
+fi
+
 # Runs before the build: a read-only question should not need a cross-compile.
 if [ "$PROBE_HOOK" = 1 ]; then probe_hook; exit 0; fi
 
