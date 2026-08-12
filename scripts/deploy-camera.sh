@@ -605,14 +605,61 @@ fi
 
 if [ "$WRITE_CRED" = 1 ]; then
   if [ "$COMMIT" = 1 ]; then
-    # Written via a heredoc on stdin so the password never appears in an argv the
-    # camera's own `ps` would show to anyone who can run it.
-    printf 'MQTT_HOST=%s\nMQTT_PORT=%s\nMQTT_USER=%s\nMQTT_PASS=%s\n' \
-      "$MQTT_HOST" "$MQTT_PORT" "$MQTT_USER" "$MQTT_PASS" \
+    # ═══════════════════════════════════════════════════════════════════════════
+    # 🔴 THIS USED TO REPORT "credentials written" WITHOUT CHECKING ANYTHING.
+    # ═══════════════════════════════════════════════════════════════════════════
+    # A bare status line, in this repo, about the one file whose absence makes the
+    # boot hook inert — the hook launches only on `[ -f agent ] && [ -f "$CRED" ]`.
+    # /bak has ~844 K free and this deploy writes ~31 K into it, so a full or
+    # transiently-ro filesystem is not hypothetical. The old code would have printed
+    # a green line over a cred that never landed, and the unit would simply never
+    # come back from a reboot.
+    #
+    # 🔴 AND THE STALE-CRED CASE IS WORSE THAN THE MISSING ONE. The
+    #    store-can-restore precondition only asks whether mqtt.cred EXISTS. So a
+    #    PREVIOUS deploy's cred — a different account — satisfies it. A .230
+    #    migration from `homeassistant` to a dedicated login could therefore report
+    #    success while this run's write silently failed, leave the old credential in
+    #    place, and have the boot hook keep authenticating as HA's own identity. The
+    #    migration would be complete everywhere except on the device.
+    #
+    # 🔑 This is team-lead's negative-control point applied where it actually pays:
+    #    "present" is not evidence when a prior run could have put it there. md5
+    #    comparison settles provenance WITHOUT deleting first — and deliberately not
+    #    by deleting first, because that would destroy a working credential before
+    #    proving the replacement landed, which is the rule two commits up.
+    #    (If a previous run wrote byte-identical content the md5 matches and we
+    #    cannot tell who wrote it — correctly, because then the outcome is the same
+    #    either way. Provenance only has to be settled where it changes the answer.)
+    cred_body="$(printf 'MQTT_HOST=%s\nMQTT_PORT=%s\nMQTT_USER=%s\nMQTT_PASS=%s' \
+      "$MQTT_HOST" "$MQTT_PORT" "$MQTT_USER" "$MQTT_PASS")"
+    cred_md5="$(printf '%s\n' "$cred_body" | md5sum | awk '{print $1}')"
+    printf '%s\n' "$cred_body" \
       | { if [ -n "$VIA" ]; then ssh -o BatchMode=yes "$VIA" \
              "ssh $(printf '%q ' "${SSH_OPTS[@]}")root@$IP $(printf '%q' "cat > '$STORE/mqtt.cred'; chmod 600 '$STORE/mqtt.cred'")";
           else ssh "${SSH_OPTS[@]}" "root@$IP" "cat > '$STORE/mqtt.cred'; chmod 600 '$STORE/mqtt.cred'"; fi; }
-    ok "credentials written 0600 (containment is the broker ACL, NOT this mode)"
+    # md5 of the content, never the content. awk'd on both ends — `cut` is absent
+    # here and its empty output would compare equal to an empty remote md5.
+    cred_rmd5="$(cam_sh "md5sum '$STORE/mqtt.cred' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+    cred_mode="$(cam_sh "ls -l '$STORE/mqtt.cred' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+    if [ -n "$cred_rmd5" ] && [ "$cred_rmd5" = "$cred_md5" ]; then
+      ok "credential VERIFIED on the device by md5 — this run's content is in place"
+      case "$cred_mode" in
+        -rw-------) ok "mode 0600 (containment is the broker ACL, NOT this mode)" ;;
+        '')         need false; bad "cannot read back the mode of $STORE/mqtt.cred" ;;
+        *)          need false; bad "mode is '$cred_mode', expected -rw------- ; refusing"
+                    bad "to call this done — the file mode is not the control here, but a"
+                    bad "wrong one means the write did not go the way we think it did." ;;
+      esac
+    else
+      need false
+      bad "CREDENTIAL DID NOT LAND: local md5 $cred_md5, device '${cred_rmd5:-<empty>}'."
+      bad "This is fatal for persistence — the boot hook launches only when the cred"
+      bad "file is present, so the unit would never come back from a reboot. And if a"
+      bad "PREVIOUS deploy's cred is still there, the hook would authenticate as that"
+      bad "OLD account while this deploy reported success. Check free space on"
+      bad "$BAK_MNT (~844 K total) and the mount state."
+    fi
   else
     echo "  ${DRY}write $STORE/mqtt.cred 0600 for user '$MQTT_USER'"
   fi
