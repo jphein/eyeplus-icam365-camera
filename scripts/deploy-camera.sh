@@ -93,7 +93,7 @@ declare -A WANT_MD5=(
 AGENT_SRC="dev/build/icam365_mqtt_agent"
 
 # ---- args -----------------------------------------------------------------
-NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0 PROBE_HOOK=0
+NAME="" IP="" LABEL="" COMMIT=0 REVERT=0 VERIFY_RUN=0 SKIP_HOOK=0 PROBE_HOOK=0 AUDIT_HOOK=0
 ACCEPT_SHARED="${ICAM_ACCEPT_SHARED_CRED:-0}"
 # The ONE account JP's 2026-08-11 decision actually covers. The override below is
 # scoped to this name, not to "shared accounts" as a class — see the gate.
@@ -106,6 +106,7 @@ while [ $# -gt 0 ]; do
     --verify-run)         VERIFY_RUN=1; COMMIT=1; shift ;;
     --no-hook)            SKIP_HOOK=1; shift ;;
     --probe-hook)         PROBE_HOOK=1; shift ;;
+    --audit-hook)         AUDIT_HOOK=1; shift ;;
     --accept-shared-cred) ACCEPT_SHARED=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 22 ;;
@@ -219,8 +220,69 @@ probe_hook() {
 EOF
 }
 
+# ═══════════════════════════════════════════════════════════════════════════
+# prove_reachable — does a REAL BOOT reach the supervisor block?
+# ═══════════════════════════════════════════════════════════════════════════
+# 🔴 THE CHECK WHOSE ABSENCE SHIPPED A DEAD PERSISTENCE FEATURE. Everything else
+#    about the install was verified — bytes, md5, sh -n, exactly-one-block, and the
+#    block's own restore logic under ICAM_ONESHOT. All of it true, and the feature
+#    did not work, because no check asked the one question that mattered: is the
+#    block on a line a boot ever gets to?
+#
+# Sound rather than heuristic, and that is the whole reason the block goes at the
+# top: with nothing executable before it, "a boot reaches it" needs no analysis of
+# vendor control flow and no execution of vendor boot commands. Two assertions:
+#   1. every line before the block is a shebang, a comment, or blank — so nothing
+#      can exit, return, or branch away before it;
+#   2. no `exit` or `return` appears before it at all (belt and braces, and it
+#      names the specific killer so a future reader sees what is being excluded).
+#
+# ⚠️ Deliberately NOT executed. Running the preamble to "prove" it completes would
+#    execute vendor boot lines on a live camera — mounts, dropbear — and the safety
+#    of the static proof is bought precisely by putting the block where the preamble
+#    is empty. If a future edit moves the block down, this check fails LOUDLY rather
+#    than degrading into an execution test nobody dares run.
+prove_reachable() {
+  local bl pre exits
+  bl="$(cam_sh "grep -n '$BEGIN_MARK' '$HOOK' | head -n 1 | awk -F: '{print \$1}'" | tr -d '\r\n')"
+  case "$bl" in ''|*[!0-9]*)
+    bad "cannot locate the supervisor block in $HOOK — reachability UNPROVEN"; return 1 ;;
+  esac
+  if [ "$bl" = "1" ]; then
+    ok "block is at line 1 — a boot cannot avoid it"
+    return 0
+  fi
+  # Lines before the block that are not shebang / comment / blank.
+  pre="$(cam_sh "head -n $((bl-1)) '$HOOK' | grep -vE '^[[:space:]]*(#|\$)' | head -n 5")"
+  exits="$(cam_sh "head -n $((bl-1)) '$HOOK' | grep -nE '^[[:space:]]*(exit|return)([[:space:]]|\$)'")"
+  if [ -z "$pre" ] && [ -z "$exits" ]; then
+    ok "REACHABILITY PROVEN: block at line $bl, nothing executable precedes it"
+    return 0
+  fi
+  bad "REACHABILITY NOT PROVEN — the block is at line $bl and code runs before it."
+  bad "A real boot may exit before reaching it. That is the 2026-08-12 wall failure:"
+  bad "an appended block sat after the vendor's top-level 'exit 0' and never ran,"
+  bad "while every other check passed and no watchdog log was written to say so."
+  [ -n "$exits" ] && { bad "exit/return before the block:"; printf '%s\n' "$exits" | sed 's/^/      /'; }
+  [ -n "$pre" ] && { bad "executable lines before the block:"; printf '%s\n' "$pre" | sed 's/^/      /'; }
+  return 1
+}
+
 # Runs before the build: a read-only question should not need a cross-compile.
 if [ "$PROBE_HOOK" = 1 ]; then probe_hook; exit 0; fi
+
+# --audit-hook: READ-ONLY reachability audit of an EXISTING install. Answers "is the
+# block on a line a boot reaches?" for a unit deployed earlier — including one
+# deployed by the appending version, which is every unit before 2026-08-12.
+if [ "$AUDIT_HOOK" = 1 ]; then
+  [ -n "$HOOK" ] || die "--audit-hook needs ICAM_HOOK=<path> (get it from --probe-hook)"
+  say "Auditing $HOOK on $NAME ($IP) — READ-ONLY"
+  if prove_reachable; then
+    ok "this install would survive a reboot (placement-wise)"; exit 0
+  else
+    bad "this install is DEAD CODE on a real boot — redeploy to fix placement"; exit 1
+  fi
+fi
 
 # cam_put <local-file> <remote-path> — stream bytes in. No scp: the camera has a
 # minimal dropbear and `cat >` is the transport dev/README.md measured working.
@@ -518,8 +580,9 @@ if [ "$SKIP_HOOK" = 1 ]; then
 elif [ "$COMMIT" != 1 ]; then
   echo "  ${DRY}cp $HOOK $HOOK.icam.bak            (once; never overwritten)"
   echo "  ${DRY}sed -i '/BEGIN/,/END/d' $HOOK      (idempotent: drop any old block)"
-  echo "  ${DRY}append $(awk 'END{print NR}' "$FRAG") lines between sentinels"
+  echo "  ${DRY}INSERT $(awk 'END{print NR}' "$FRAG") lines directly after the shebang"
   echo "  ${DRY}sh -n $HOOK                        (🔴 revert on failure)"
+  echo "  ${DRY}prove REACHABILITY: nothing executable precedes the block"
 else
   # Back up ONCE. Re-backing-up on every run would overwrite the pristine vendor
   # copy with an already-modified one on the second deploy, quietly destroying the
@@ -530,7 +593,52 @@ else
   # than stacking a second supervisor loop that fights the first for the agent.
   cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK'"
   cam_put "$FRAG" "$STORE/.frag.sh"
-  cam_sh "cat '$STORE/.frag.sh' >> '$HOOK' && rm -f '$STORE/.frag.sh'"
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 🔴 INSERT AFTER THE SHEBANG. DO NOT APPEND. THIS COST A FAILED PERSISTENCE.
+  # ═══════════════════════════════════════════════════════════════════════════
+  # This appended to the END of the vendor hook until 2026-08-12, and the wall's
+  # first real reboot proved it dead code: the vendor /bak/custom_pre_init.sh has a
+  # top-level `exit 0` before the end, so a real boot exits and returns to start.sh
+  # without ever reaching an appended block. Agent gone, /tmp empty, and — the tell —
+  # NO WATCHDOG LOG AT ALL, because the supervisor never ran to write one.
+  #
+  # 🔑 AND --verify-run MASKED IT. ICAM_ONESHOT executes the block directly, so it
+  #    proved the block's LOGIC and never that a boot REACHES the block. "The block
+  #    works" and "the boot reaches the block" are different claims and only one was
+  #    ever tested. That is the reachability-vs-evaluation distinction that bit my
+  #    test witness earlier the same night, one level further out: I fixed it inside
+  #    the harness and left it standing in the thing the harness was verifying.
+  #
+  # WHY THE TOP, RATHER THAN "BEFORE THE FIRST TOP-LEVEL exit":
+  #   1. "top-level" is a HEURISTIC. An `exit` inside an `if` sits at column 0 too,
+  #      and `case` arms, functions and here-docs all defeat a positional guess.
+  #      Getting it wrong reintroduces this exact bug SILENTLY — the failure mode is
+  #      a dead block, which looks like nothing at all.
+  #   2. There may be several early exits, or a conditional one, and only a boot
+  #      knows which fires.
+  #   3. At the top, reachability is not merely true, it is TRIVIALLY PROVABLE:
+  #      nothing can precede line 2. The proof below is then sound rather than
+  #      heuristic — a static check with no execution and no guessing.
+  #   ⇒ Make the property obvious instead of proving a hard one.
+  #
+  # SAFE TO START THIS EARLY, BY DESIGN AND NOT BY LUCK:
+  #   * the block is backgrounded (`) &`), so it cannot stall boot — start.sh waits
+  #     for this script;
+  #   * every iteration re-checks `[ -d "$ICAM_BAK" ]`, so a store not yet present
+  #     costs one 30 s cycle, not a failure;
+  #   * the agent waits for wlan0 with a bounded retry, written precisely because
+  #     pre-init runs before the interface exists;
+  #   * /bak is necessarily mounted already — THIS FILE LIVES THERE.
+  cam_sh "
+    H='$HOOK'; F='$STORE/.frag.sh'
+    # Keep a shebang first if there is one; otherwise the block goes at line 1.
+    if head -n 1 \"\$H\" | grep -q '^#!'; then
+      { head -n 1 \"\$H\"; cat \"\$F\"; sed -n '2,\$p' \"\$H\"; } > \"\$H.icam.new\"
+    else
+      { cat \"\$F\"; cat \"\$H\"; } > \"\$H.icam.new\"
+    fi
+    cp \"\$H.icam.new\" \"\$H\" && rm -f \"\$H.icam.new\" \"\$F\"
+  "
   # 🔴 A boot hook that does not parse is a camera that may not boot, and the
   #    recovery is a ladder and a card. Check on the device, and roll back to the
   #    pristine copy on any doubt.
@@ -544,6 +652,7 @@ else
   n="$(cam_sh "grep -c '$BEGIN_MARK' '$HOOK'" | tr -d '\r\n')"
   [ "$n" = "1" ] && ok "exactly one supervisor block present (idempotent)" \
                  || { need false; bad "$n blocks present — expected 1"; }
+  prove_reachable || { need false; }
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -560,6 +669,22 @@ if [ "$VERIFY_RUN" != 1 ]; then
   echo "  seconds — that is his voice assistant, so it is opt-in, never automatic."
   echo "  run:  $0 $NAME $IP --verify-run"
 else
+  # 🔴 THIS STEP PROVES THE BLOCK'S LOGIC. IT DOES NOT PROVE A BOOT REACHES IT.
+  #    Those are two claims and until 2026-08-12 this step was quietly asserting the
+  #    first while being read as both — which is how a dead block passed a full
+  #    verify. ICAM_ONESHOT invokes the restore body directly, so it can never
+  #    discover that the vendor script exits before the block. Reachability is
+  #    established by prove_reachable() at install time, statically; it is re-run
+  #    here so a --verify-run on an EXISTING install audits both halves.
+  if [ "$SKIP_HOOK" = 1 ]; then
+    warn "--no-hook: reachability not checked (no hook was installed this run)"
+  elif prove_reachable; then
+    :
+  else
+    need false
+    bad "the restore test below will still pass — it runs the block directly. A pass"
+    bad "here would mean 'the block works', NOT 'the boot runs it'. Fix placement."
+  fi
   warn "simulating a reboot: killing the agent and clearing the tmpfs artefacts"
   # Kill by PID from `ps`, awk'd. NOT pkill/killall (absent), NOT pidof (absent).
   cam_sh "for p in \$(ps 2>/dev/null | grep '[i]cam365_mqtt' | awk '{print \$1}'); do kill \$p 2>/dev/null; done
