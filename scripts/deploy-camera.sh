@@ -364,9 +364,54 @@ MQTT_HOST="${MQTT_HOST:-}"; MQTT_PORT="${MQTT_PORT:-1883}"
 MQTT_USER="${MQTT_USER:-}"; MQTT_PASS="${MQTT_PASS:-}"
 if [ -z "$MQTT_USER" ] || [ -z "$MQTT_PASS" ] || [ -z "$MQTT_HOST" ]; then
   warn "MQTT_HOST/MQTT_USER/MQTT_PASS not set — no credential file will be written"
-  warn "the hook installs fine without them and simply waits; the agent starts when"
-  warn "\$STORE/mqtt.cred appears. That is a legitimate staged state, not a failure."
   WRITE_CRED=0
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 🔴 THE OTHER HALF OF THE STALE-CRED HOLE, AND THE GATE COULD NOT SEE IT.
+  # ═══════════════════════════════════════════════════════════════════════════
+  # The shared-account gate lives in the WRITE_CRED=1 branch. That was reported as a
+  # feature — "already flash-aware, it only fires when creds go to flash" — and it is
+  # exactly what makes it BLIND HERE. Writing nothing does not mean nothing is there.
+  # A deploy with no creds, onto a unit still holding a PREVIOUS deploy's cred, used
+  # to: leave that cred alone, satisfy the restore precondition (which asks only
+  # whether the file EXISTS), install the hook, and relaunch the agent authenticating
+  # as whatever account the old file names — reporting success throughout.
+  #
+  # 🔑 THE GATE GUARDED THE ACT OF WRITING; THE HAZARD IS THE STATE OF THE FLASH.
+  #    Those are not the same thing, and the structural property I was pleased with
+  #    is precisely what hid the difference. md5-verify closed the "our write silently
+  #    failed" half; this closes the "someone else's cred is still there" half.
+  #
+  # Reads the USERNAME only — never the password. A username is not a secret, and
+  # naming it is the whole point: the operator can see which identity the boot hook
+  # will actually use, instead of inferring it from a file's mere presence.
+  existing_user="$(cam_sh "awk -F= '/^MQTT_USER=/{print \$2}' '$STORE/mqtt.cred' 2>/dev/null" | tr -d '\r\n')"
+  if [ -z "$existing_user" ]; then
+    warn "no existing credential found at \$STORE/mqtt.cred either — the hook installs"
+    warn "fine and simply waits; the agent starts when that file appears. That is a"
+    warn "legitimate staged state, not a failure."
+  else
+    warn "an EXISTING credential is already on flash, and this run is not replacing it."
+    warn "the boot hook will authenticate as: '$existing_user'"
+    case "$existing_user" in
+      homeassistant|jp|admin|mqtt)
+        if [ "$ACCEPT_SHARED" = 1 ] && [ "$existing_user" = "$DECIDED_SHARED_ACCOUNT" ]; then
+          bad "PROCEEDING: leaving the SHARED account '$existing_user' on this camera's"
+          bad "flash by explicit override. Nothing about this deploy migrates it."
+        else
+          bad "REFUSING: '$existing_user' is a shared/high-privilege account and it is"
+          bad "ALREADY on this camera's flash. This deploy would install persistence"
+          bad "that keeps authenticating as it, and would report success — the exact"
+          bad "shape where a migration is complete everywhere except on the device."
+          bad "To MIGRATE it, pass the new credential (MQTT_HOST/MQTT_USER/MQTT_PASS)"
+          bad "so this run overwrites the file and verifies the replacement by md5."
+          bad "To knowingly leave it, --accept-shared-cred (covers"
+          bad "'$DECIDED_SHARED_ACCOUNT' only)."
+          exit 1
+        fi ;;
+      *)
+        ok "'$existing_user' is not a known shared account — leaving it in place" ;;
+    esac
+  fi
 else
   WRITE_CRED=1
   case "$MQTT_USER" in
