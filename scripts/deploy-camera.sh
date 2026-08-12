@@ -522,6 +522,52 @@ if [ "$REVERT" = 1 ]; then
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
+# 🔴 /bak IS jffs2 MOUNTED READ-ONLY, AND NOTHING HERE USED TO KNOW THAT.
+# ═══════════════════════════════════════════════════════════════════════════
+# The first wall deploy only worked because a human had manually remounted rw. On
+# the re-apply /bak was ro again, every write failed "Read-only file system", and —
+# because a stage() failure only RECORDED itself — the run carried on and killed the
+# running agent it could no longer restore. The camera ended up worse than before
+# the deploy that was meant to repair it.
+#
+# 🔑 The mount state is a PRECONDITION, so it is established before the first write
+#    and never discovered by one failing. And the original state is restored, not
+#    assumed: the operator may have had /bak rw on purpose, and a deploy that
+#    silently leaves flash writable is its own small hazard.
+BAK_MNT="${STORE%/*}"; [ -n "$BAK_MNT" ] || BAK_MNT=/
+REMOUNTED_RW=0
+restore_bak_mount() {
+  [ "$REMOUNTED_RW" = 1 ] || return 0
+  REMOUNTED_RW=0
+  if cam_sh "mount -o remount,ro '$BAK_MNT' 2>/dev/null; echo DONE" 2>/dev/null | grep -q DONE; then
+    ok "restored $BAK_MNT to read-only"
+  else
+    warn "could NOT restore $BAK_MNT to ro — it is left WRITABLE until the next boot"
+  fi
+}
+store_writable() {
+  cam_sh "mkdir -p '$STORE' 2>/dev/null && touch '$STORE/.icam-wtest' 2>/dev/null \
+          && rm -f '$STORE/.icam-wtest' && echo WOK" 2>/dev/null | grep -q WOK
+}
+if [ "$COMMIT" = 1 ] && [ -n "$CAM_MAC" ]; then
+  if store_writable; then
+    ok "$BAK_MNT is writable — no remount needed"
+  else
+    warn "$BAK_MNT is read-only (jffs2 default) — remounting rw for this deploy"
+    trap restore_bak_mount EXIT
+    cam_sh "mount -o remount,rw '$BAK_MNT' 2>/dev/null" >/dev/null 2>&1
+    if store_writable; then
+      REMOUNTED_RW=1
+      ok "remounted $BAK_MNT rw (will restore ro on exit, however this run ends)"
+    else
+      die "$BAK_MNT is NOT writable even after remount,rw — refusing to start.
+     A partial deploy from here kills the running agent and cannot restore it,
+     which is exactly what happened on the wall on 2026-08-12."
+    fi
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
 say "5. Stage artefacts to $STORE  (${DRY:-committing})"
 # ═══════════════════════════════════════════════════════════════════════════
 stage() { # stage <local> <remote-name>
@@ -571,6 +617,16 @@ if [ "$WRITE_CRED" = 1 ]; then
     echo "  ${DRY}write $STORE/mqtt.cred 0600 for user '$MQTT_USER'"
   fi
 fi
+
+# 🔴 FATAL HERE, NOT AT THE END. stage() records failures via need() and returns,
+#    and the only other gate was the script's final exit code — so a failed transfer
+#    used to fall straight through into the hook install and then into --verify-run,
+#    which KILLS THE RUNNING AGENT. Recording a failure and then continuing to
+#    destroy working state is not error handling; it is the half-apply that made the
+#    wall worse than before. Nothing below this line may run on a bad store.
+[ "$FAILED" = 0 ] || die "staging FAILED above — stopping before the hook install and
+     before anything touches the running agent. The camera is unchanged apart from
+     whatever landed in $STORE; the live agent was never signalled."
 
 # ═══════════════════════════════════════════════════════════════════════════
 say "6. Install the boot hook — idempotent, backed up, syntax-checked ON the camera"
@@ -685,6 +741,22 @@ else
     bad "the restore test below will still pass — it runs the block directly. A pass"
     bad "here would mean 'the block works', NOT 'the boot runs it'. Fix placement."
   fi
+  # 🔴 NEVER DESTROY RUNNING STATE YOU HAVE NOT PROVEN YOU CAN RESTORE.
+  #    This step deliberately kills a working agent. On 2026-08-12 it did that with
+  #    an empty store behind it and left the wall dead. The store is therefore
+  #    checked for every artefact the restore needs BEFORE the kill, not after.
+  vmiss=""
+  for vf in icam365_mqtt_agent ack_full.wav ack.wav nope.wav mqtt.cred; do
+    cam_sh "[ -f '$STORE/$vf' ] && echo y" 2>/dev/null | grep -q y || vmiss="$vmiss $vf"
+  done
+  if [ -n "$vmiss" ]; then
+    need false
+    bad "REFUSING to kill the agent — the store could not bring it back."
+    bad "missing from $STORE:$vmiss"
+    bad "The running agent has NOT been signalled and is still up. Fix the store"
+    bad "first; a restore test is not worth trading a working camera for."
+  else
+  ok "store holds all five restore inputs — safe to simulate a reboot"
   warn "simulating a reboot: killing the agent and clearing the tmpfs artefacts"
   # Kill by PID from `ps`, awk'd. NOT pkill/killall (absent), NOT pidof (absent).
   cam_sh "for p in \$(ps 2>/dev/null | grep '[i]cam365_mqtt' | awk '{print \$1}'); do kill \$p 2>/dev/null; done
@@ -720,6 +792,7 @@ else
     warn "process ≠ connected. Confirm by EFFECT in HA: the device's entities go"
     warn "available and icam365/$( [ -n "$CAM_MAC" ] && printf '%s' "${CAM_MAC//:/}" || printf '<mac>')/status carries a fresh retained 'online'."
   fi
+  fi   # end: store-can-restore precondition
 fi
 
 say "Summary"
