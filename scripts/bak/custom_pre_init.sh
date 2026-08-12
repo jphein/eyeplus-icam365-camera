@@ -162,6 +162,21 @@ if [ -n "${ICAM_ONESHOT:-}" ]; then
   # Validation path: run the restore exactly once and exit. Used by
   # `deploy-camera.sh --verify-run` to prove persistence WITHOUT a reboot.
   icam_supervise_body
+  # 🔴 EXIT HERE, LOCALLY, even though the terminator below also catches this path.
+  #    The comment two lines up promises "exactly once AND EXIT" and the exit used to
+  #    live ~35 lines away, past the fi — true, but not where the claim was made. A
+  #    reader checking the branch could only conclude it falls through, which is
+  #    exactly what happened: it was reported as a live bug off a correct reading of
+  #    the branch alone.
+  # 🔑 And on the WALL AS DEPLOYED it IS live — that unit runs a pre-terminator build,
+  #    END marker at 101 and the first exit at 277, so ~176 lines of vendor pre-init
+  #    execute after the restore returns. Harmless while the verify only CALLED the
+  #    function; armed the moment the verify started EXECING the file. The redeploy is
+  #    what fixes that unit, not this line.
+  # ⇒ Belt and braces on purpose: the validation path must not depend on a terminator
+  #    that a later edit could move, and the promise should be enforced where it is
+  #    written.
+  exit 0
 else
   # Boot path. Backgrounded (`&`) because start.sh WAITS for this hook — a
   # foreground loop stalls boot.
