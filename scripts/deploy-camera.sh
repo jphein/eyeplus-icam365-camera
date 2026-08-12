@@ -767,6 +767,12 @@ else
     need false; bad "could not clear the tmpfs state — aborting before the restore test"
   else
     ok "post-reboot state recreated (binary gone, clips gone, agent stopped)"
+    # 🔴 HIGH-WATER MARK BEFORE THE ACTION — because the watchdog log is APPEND-MODE
+    #    and everything in it right now belongs to some EARLIER run. Read below.
+    #    Counted in LINES with awk, not bytes: `wc` and `tail -c` are both absent on
+    #    this firmware, and `which` will cheerfully claim otherwise.
+    wd_before="$(cam_sh "awk 'END{print NR}' /tmp/icam365-watchdog.log 2>/dev/null" | tr -d '\r\n')"
+    case "$wd_before" in ''|*[!0-9]*) wd_before=0 ;; esac
     # Run the REAL restore body once — the same function the boot loop calls, not a
     # copy of it. No resident supervisor is required and none is left behind.
     cam_put "$FRAG" "$STORE/.verify.sh"
@@ -783,7 +789,35 @@ else
     else
       need false; bad "agent did NOT start — see /tmp/icam365-agent.log on the camera"
     fi
-    cam_sh "tail -3 /tmp/icam365-watchdog.log 2>/dev/null" | sed 's/^/      wd: /'
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 ONLY THE LINES THIS RUN WROTE. `tail -3` USED TO SIT HERE AND IT LIED.
+    # ═══════════════════════════════════════════════════════════════════════
+    # The watchdog log is append-mode and lives in tmpfs, so on any unit that has
+    # been up a while its last three lines belong to PREVIOUS restarts — and they
+    # were printed here as "wd:", i.e. as evidence about the run that just happened.
+    #
+    # 🔑 SAME ERROR FAMILY, FOUR TIMES IN THIS PROJECT IN ONE NIGHT: an artifact from
+    #    a prior run mistaken for this run's. A sibling read `head -n 4` of this same
+    #    append-mode log and attributed restart #1's "ack_full.wav missing" to a
+    #    current agent. A stale result file (mtime 03:38) was nearly cited as backing
+    #    for the 03:57 tap. The HA history API returns an `elapsed` belonging to the
+    #    PREVIOUS play. And my own store-freshness test reported a false PASS off a
+    #    previous test's leftover mqtt.cred.
+    #
+    # 🔑 AND IT IS THE SAME SHAPE AS THE DID-NOT-REACH VERDICT one layer over: there,
+    #    evidence that never existed was read as a verdict; here, evidence from
+    #    another run is. Both are questions about the PROVENANCE of evidence, and
+    #    both are answered the same way — establish which run produced the bytes
+    #    before letting them mean anything. A high-water mark taken BEFORE the action
+    #    is the cheapest form of that, and it also gives the honest third answer:
+    #    nothing new was written, which is a finding rather than a blank.
+    wd_new="$(cam_sh "awk -v n=$wd_before 'NR>n' /tmp/icam365-watchdog.log 2>/dev/null")"
+    if [ -n "$wd_new" ]; then
+      printf '%s\n' "$wd_new" | sed 's/^/      wd: /'
+    else
+      warn "the supervisor wrote NO new watchdog line for this run (had $wd_before"
+      warn "line(s) before, same after) — so nothing here reports on what just ran."
+    fi
     # 🔴 A RUNNING PROCESS IS NOT A WORKING BUTTON, and this script must not imply
     #    it is. An agent that starts but never authenticates leaves the retained
     #    "online" from its previous session in place and never arms a Last Will, so
