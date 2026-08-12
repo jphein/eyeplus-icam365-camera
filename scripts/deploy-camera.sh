@@ -595,59 +595,6 @@ if [ -z "$HOOK" ] && [ -n "$CAM_MAC" ]; then
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
-if [ "$REVERT" = 1 ]; then
-  say "REVERT — remove the block and the store"
-  if [ "$COMMIT" = 1 ]; then
-    # ═══════════════════════════════════════════════════════════════════════
-    # 🔴 REVERT MUST RESTORE THE MODE, NOT ONLY THE CONTENT.
-    # ═══════════════════════════════════════════════════════════════════════
-    # Stripping the block alone left the file at 755 — because the install chmods it
-    # — while DELETING the terminator that lived inside the block. Net effect of a
-    # "revert": an executable vendor hook whose never-run bind-mount and dropbear
-    # lines go LIVE at the next boot. That is precisely the trade declined in the
-    # install path, reintroduced by the undo, and it opens a window that matters:
-    # the standard repair sequence is revert-then-redeploy, and this wall
-    # self-reboots on its own schedule (it did at 10:56).
-    #
-    # 🔑 So revert now RESTORES THE PRISTINE BACKUP with -p, which is byte-AND-mode
-    #    identical to what the vendor shipped. That is what "revert" should have
-    #    meant all along: put back the file, not un-edit it. Surgical removal was
-    #    always the weaker guarantee — it can only undo what it knows it changed,
-    #    and the mode was changed somewhere else.
-    if cam_sh "[ -f '$HOOK.icam.bak' ] && echo yes" | grep -q yes; then
-      cam_sh "cp -p '$HOOK.icam.bak' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
-      rmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
-      bmode="$(cam_sh "ls -l '$HOOK.icam.bak' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
-      if [ -n "$rmode" ] && [ "$rmode" = "$bmode" ]; then
-        ok "restored pristine content AND mode ($rmode) from the backup"
-        case "$rmode" in
-          *x*) warn "the pristine hook was ALREADY executable — so the vendor's lines"
-               warn "do run on this unit, and reverting restores that. Expected on a"
-               warn "unit unlike the wall; worth knowing before the next boot." ;;
-        esac
-      else
-        # cp -p is a flag; this checks the EFFECT. busybox options are not promises.
-        need false
-        bad "mode NOT restored: hook is '$rmode', backup is '$bmode'. If the hook is"
-        bad "executable and the backup was not, the vendor's never-run code is now"
-        bad "LIVE at the next boot. Fix with: chmod <backup mode> '$HOOK'"
-      fi
-    else
-      warn "no pristine backup — stripping the block only, and NOT touching the mode"
-      warn "(nothing here installed this hook, so nothing here should re-mode it)"
-      cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
-    fi
-    cam_sh "rm -rf '$STORE'"
-    ok "block removed, store deleted. The running agent is left alone — kill it"
-    ok "explicitly if you want it gone now; a revert should not blind JP's button"
-    ok "without him asking for that."
-  else
-    echo "  ${DRY}sed -i '/BEGIN.../,/END.../d' $HOOK   then  sh -n $HOOK"
-    echo "  ${DRY}rm -rf $STORE"
-  fi
-  exit 0
-fi
-
 # ═══════════════════════════════════════════════════════════════════════════
 # 🔴 /bak IS jffs2 MOUNTED READ-ONLY, AND NOTHING HERE USED TO KNOW THAT.
 # ═══════════════════════════════════════════════════════════════════════════
@@ -692,6 +639,75 @@ if [ "$COMMIT" = 1 ] && [ -n "$CAM_MAC" ]; then
      which is exactly what happened on the wall on 2026-08-12."
     fi
   fi
+fi
+
+
+if [ "$REVERT" = 1 ]; then
+  say "REVERT — remove the block and the store"
+  if [ "$COMMIT" = 1 ]; then
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 REVERT MUST RESTORE THE MODE, NOT ONLY THE CONTENT.
+    # ═══════════════════════════════════════════════════════════════════════
+    # Stripping the block alone left the file at 755 — because the install chmods it
+    # — while DELETING the terminator that lived inside the block. Net effect of a
+    # "revert": an executable vendor hook whose never-run bind-mount and dropbear
+    # lines go LIVE at the next boot. That is precisely the trade declined in the
+    # install path, reintroduced by the undo, and it opens a window that matters:
+    # the standard repair sequence is revert-then-redeploy, and this wall
+    # self-reboots on its own schedule (it did at 10:56).
+    #
+    # 🔑 So revert now RESTORES THE PRISTINE BACKUP with -p, which is byte-AND-mode
+    #    identical to what the vendor shipped. That is what "revert" should have
+    #    meant all along: put back the file, not un-edit it. Surgical removal was
+    #    always the weaker guarantee — it can only undo what it knows it changed,
+    #    and the mode was changed somewhere else.
+    if cam_sh "[ -f '$HOOK.icam.bak' ] && echo yes" | grep -q yes; then
+      cam_sh "cp -p '$HOOK.icam.bak' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+      rmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+      bmode="$(cam_sh "ls -l '$HOOK.icam.bak' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+      if [ -n "$rmode" ] && [ "$rmode" = "$bmode" ]; then
+        ok "restored pristine content AND mode ($rmode) from the backup"
+        case "$rmode" in
+          *x*) warn "the pristine hook was ALREADY executable — so the vendor's lines"
+               warn "do run on this unit, and reverting restores that. Expected on a"
+               warn "unit unlike the wall; worth knowing before the next boot." ;;
+        esac
+      else
+        # cp -p is a flag; this checks the EFFECT. busybox options are not promises.
+        need false
+        bad "mode NOT restored: hook is '$rmode', backup is '$bmode'. If the hook is"
+        bad "executable and the backup was not, the vendor's never-run code is now"
+        bad "LIVE at the next boot. Fix with: chmod <backup mode> '$HOOK'"
+      fi
+    else
+      warn "no pristine backup — stripping the block only, and NOT touching the mode"
+      warn "(nothing here installed this hook, so nothing here should re-mode it)"
+      cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+    fi
+    cam_sh "rm -rf '$STORE'"
+    # 🔴 VERIFY THE EFFECT. This used to print "✅ block removed, store deleted"
+    #    unconditionally — and on the real wall, with /bak read-only, the cp and the
+    #    rm both failed "Read-only file system" and it said that anyway. A red mode
+    #    warning above a green summary is still a green summary; the last line is the
+    #    one people quote.
+    rblocks="$(cam_sh "grep -c '$BEGIN_MARK' '$HOOK' 2>/dev/null" | tr -d '\r\n')"
+    rstore="$(cam_sh "[ -d '$STORE' ] && echo present" | tr -d '\r\n')"
+    if [ "$rblocks" = "0" ] && [ -z "$rstore" ]; then
+      ok "VERIFIED: no supervisor block remains, store is gone"
+      ok "the running agent is left alone — kill it explicitly if you want it gone"
+      ok "now; a revert should not blind JP's button without him asking for that."
+    else
+      need false
+      bad "REVERT DID NOT TAKE. blocks remaining='${rblocks:-?}', store='${rstore:-gone}'."
+      bad "The camera is UNCHANGED — which is safe, but it is not reverted. The usual"
+      bad "cause is a read-only $BAK_MNT; this run remounts it, so if you are seeing"
+      bad "this the remount itself failed. Check the mount and the free space."
+    fi
+  else
+    echo "  ${DRY}sed -i '/BEGIN.../,/END.../d' $HOOK   then  sh -n $HOOK"
+    echo "  ${DRY}rm -rf $STORE"
+  fi
+  exit 0
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -821,7 +837,6 @@ else
   ok "pristine backup at $HOOK.icam.bak (kept, never overwritten)"
   # Remove any previous block first: that is what makes re-running safe rather
   # than stacking a second supervisor loop that fights the first for the agent.
-  cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK'"
   cam_put "$FRAG" "$STORE/.frag.sh"
   # ═══════════════════════════════════════════════════════════════════════════
   # 🔴 INSERT AFTER THE SHEBANG. DO NOT APPEND. THIS COST A FAILED PERSISTENCE.
@@ -861,20 +876,23 @@ else
   #   * /bak is necessarily mounted already — THIS FILE LIVES THERE.
   cam_sh "
     H='$HOOK'; F='$STORE/.frag.sh'
-    # Keep a shebang first if there is one; otherwise the block goes at line 1.
-    if head -n 1 \"\$H\" | grep -q '^#!'; then
-      { head -n 1 \"\$H\"; cat \"\$F\"; sed -n '2,\$p' \"\$H\"; } > \"\$H.icam.new\"
+    B='$BEGIN_MARK'; E='$END_MARK'
+    # Strip any previous block WITHOUT sed -i.
+    awk -v b=\"\$B\" -v e=\"\$E\" 'index(\$0,b){s=1} s==0{print} index(\$0,e){s=0}' \
+        \"\$H\" > \"\$H.icam.t1\"
+    if head -n 1 \"\$H.icam.t1\" | grep -q '^#!'; then
+      { head -n 1 \"\$H.icam.t1\"; cat \"\$F\"; sed -n '2,\$p' \"\$H.icam.t1\"; } > \"\$H.icam.t2\"
     else
-      { cat \"\$F\"; cat \"\$H\"; } > \"\$H.icam.new\"
+      { cat \"\$F\"; cat \"\$H.icam.t1\"; } > \"\$H.icam.t2\"
     fi
-    cp \"\$H.icam.new\" \"\$H\" && rm -f \"\$H.icam.new\" \"\$F\"
-    # 🔴 chmod +x, INSIDE the /bak-rw window the write already opened. `cp` onto an
-    #    existing file PRESERVES the destination mode, so we silently inherited the
-    #    vendor's 644 and never set the bit — and start.sh EXECS this path rather
-    #    than sourcing it, so 644 means the whole file, our block included, never
-    #    ran. Three real reboots proved persistence broken three different ways and
-    #    this was the third.
-    chmod 755 \"\$H\"
+    # 🔴 TRUNCATE-IN-PLACE, NEVER cp OR sed -i. Both of those REPLACE the file and
+    #    hand it a fresh umask mode; `cat x > file` reuses the existing inode and
+    #    leaves the mode alone. That is the whole root cause of the wall's dead
+    #    hook: the pristine vendor file was 755 and the install handed back 644, so
+    #    start.sh could no longer exec it. Preserving the mode by construction beats
+    #    restoring it afterwards, because there is then nothing to restore.
+    cat \"\$H.icam.t2\" > \"\$H\"
+    rm -f \"\$H.icam.t1\" \"\$H.icam.t2\" \"\$F\"
   "
   # 🔴 A boot hook that does not parse is a camera that may not boot, and the
   #    recovery is a ladder and a card. Check on the device, and roll back to the
@@ -889,16 +907,67 @@ else
   n="$(cam_sh "grep -c '$BEGIN_MARK' '$HOOK'" | tr -d '\r\n')"
   [ "$n" = "1" ] && ok "exactly one supervisor block present (idempotent)" \
                  || { need false; bad "$n blocks present — expected 1"; }
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 🔴 THE MODE MUST MATCH THE PRISTINE VENDOR FILE — AND I HAD THIS BACKWARDS.
+  # ═══════════════════════════════════════════════════════════════════════════
+  # I claimed [M] "this file has never executed" from our block leaving zero trace
+  # after a reboot. That measurement only ever supported "the DEPLOYED 644 file did
+  # not run"; I generalised it to the PRE-deploy file and was wrong. The pristine
+  # backup is mode 755 — so the vendor file WAS executable and did run at boot until
+  # the deploy handed it back at 644.
+  #
+  # ⇒ The root cause is not a missing bit, it is THE DEPLOY DESTROYING THE MODE
+  #   (`sed -i` and `cp` both replace the file and give it a fresh umask mode). Fixed
+  #   above by truncate-in-place. So the correct assertion is not "is it executable"
+  #   but "is it what the vendor shipped", and chmod 755 was a hardcode that happened
+  #   to be right on this one unit for the wrong reason.
   hmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
-  case "$hmode" in
-    *x*) ok "hook is EXECUTABLE ($hmode) — start.sh execs this path, it does not source it" ;;
-    '')  need false; bad "cannot read back the hook's mode" ;;
-    *)   need false
-         bad "hook is NOT executable ($hmode). start.sh invokes it as a bare path, so"
-         bad "exec fails 'Permission denied' and the whole file — our block included —"
-         bad "never runs. That is the 2026-08-12 wall failure: zero trace after a real"
-         bad "reboot. chmod inside the /bak-rw window failed; check the mount state." ;;
-  esac
+  bkmode="$(cam_sh "ls -l '$HOOK.icam.bak' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+  if [ -z "$hmode" ]; then
+    need false; bad "cannot read back the hook's mode"
+  elif [ -n "$bkmode" ] && [ "$hmode" != "$bkmode" ]; then
+    # 🔴 REPAIR, because preserving the mode preserves an ALREADY-BROKEN one.
+    #    Truncate-in-place stops this install from damaging the mode — but the wall is
+    #    already sitting at 644 from a PREVIOUS install, and faithfully preserving
+    #    that is faithfully preserving the bug. So when the live mode differs from the
+    #    pristine backup's, the backup wins.
+    # 🔑 This is NOT "chmod +x". The x bit is only ever restored because THE PRISTINE
+    #    FILE HAD IT — we put back what the vendor shipped and invent nothing. That
+    #    distinction is the whole difference between a repair and a decision: adding a
+    #    bit the vendor never had would switch on never-run vendor code, which is
+    #    refused below.
+    case "$bkmode" in
+      *x*) case "$hmode" in
+             *x*) : ;;
+             *) warn "restoring the execute bit the PRISTINE file had ($bkmode) — a"
+                warn "previous install stripped it, which is why this hook stopped running"
+                cam_sh "chmod +x '$HOOK'" ;;
+           esac ;;
+    esac
+    hmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+    if [ "$hmode" = "$bkmode" ]; then
+      ok "mode RESTORED to the pristine vendor mode ($hmode)"
+    else
+      need false
+      bad "MODE STILL WRONG: hook is '$hmode', pristine backup is '$bkmode'. A 755"
+      bad "vendor hook handed back as 644 is not exec'able by start.sh and the whole"
+      bad "file silently stops running — the wall's 2026-08-12 failure. Check that"
+      bad "$BAK_MNT is writable; chmod on a ro mount fails quietly."
+    fi
+  else
+    case "$hmode" in
+      *x*) ok "mode preserved from the pristine vendor file ($hmode) — start.sh can exec it" ;;
+      *)   need false
+           bad "the pristine vendor hook is NOT executable ($hmode), so start.sh cannot"
+           bad "exec it and our block will never run — persistence cannot work here."
+           bad "REFUSING rather than adding the bit, because making this file executable"
+           bad "would ALSO switch on vendor pre-init that has never run on this unit"
+           bad "(bind-mount, dropbear — they govern whether SSH survives a reboot), and"
+           bad "that is a decision, not a repair. .230 is reported to be in exactly this"
+           bad "state. The safe form is chmod +x PLUS a terminator so the vendor tail"
+           bad "stays as dead as it is now — ask for it and it is a small change." ;;
+    esac
+  fi
   prove_reachable || { need false; }
 fi
 

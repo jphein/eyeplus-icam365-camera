@@ -191,39 +191,17 @@ else
   ) &
 fi
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# 🔴 TERMINATOR. THIS FILE HAS NEVER EXECUTED, AND MAKING IT EXECUTABLE MUST NOT
-#    BE THE MOMENT THE VENDOR'S DEAD CODE COMES ALIVE.
-# ═══════════════════════════════════════════════════════════════════════════════
-# MEASURED 2026-08-12 on the wall: /bak/custom_pre_init.sh was mode 644 and
-# start.sh:67 invokes it as a BARE PATH — it execs, it does not source. So the
-# exec fails "Permission denied" and start.sh carries on. The proof is not the
-# mode: our supervisor block sits at LINE 2, before any vendor exit, and after a
-# real reboot it left ZERO trace — no watchdog line, no /tmp/ha-tts, nothing. The
-# file did not run at all. Which means every vendor line below has ALSO never run,
-# on this unit, for its whole life. (It explains the unreachable code past the
-# vendor's own `exit 0` that nobody ever noticed: nothing in here was reachable.)
-#
-# 🔴 So `chmod +x` — the fix for the missing execute bit — would ALSO switch on
-#    vendor code that has never executed, including `mount -o bind /home/root
-#    /root` and a dropbear start. Per scripts/card/agent-boot-hook.sh those lines
-#    bear directly on whether SSH pubkey auth survives a reboot. Enabling them
-#    blind, on a camera that lives up a ladder, to fix a permission bit, is a
-#    trade nobody would take if it were stated out loud. So it is stated, and
-#    declined.
-#
-# This `exit 0` keeps the vendor tail exactly as dead as it has always been. Our
-# block runs; nothing else changes. The vendor content stays in the file, intact,
-# for whoever needs to read it.
-#
-# 🔑 It also makes the executability test SAFE, which is why the two fixes belong
-#    together: `ICAM_ONESHOT=1 /bak/custom_pre_init.sh` can now exec the REAL
-#    installed file by bare path — proving the execute bit, the shebang and the
-#    filesystem's exec permission on the actual artifact — and stop here, without
-#    starting a second supervisor and without running a line of vendor boot code.
-#    Verifying the real file became safe only because this line exists.
-#
-# ⚠️ REMOVING THIS LINE ENABLES VENDOR CODE THAT HAS NEVER RUN. That may one day
-#    be the right call. It is not a cleanup.
-exit 0
+# 🔑 NO UNCONDITIONAL TERMINATOR HERE — AND THAT IS A CORRECTION.
+# A blanket `exit 0` used to sit at this point, justified by "this file has never
+# executed, so chmod +x must not switch on vendor code." That premise was WRONG: the
+# pristine vendor hook is mode 755 and DID run at boot until a deploy handed it back
+# at 644. So an unconditional exit here would not be preserving the status quo — it
+# would SUPPRESS ~176 lines of vendor pre-init that ran for this unit's whole life.
+# Falling through is the minimal change: our supervisor is added, nothing is taken
+# away.
+# 🔑 The validation path still needs to stop early, and it does — the ICAM_ONESHOT
+#    branch exits locally. So `ICAM_ONESHOT=1 <hook>` can exec the real file to prove
+#    the execute bit without running a line of vendor boot code, while a real boot
+#    runs the vendor tail exactly as it always did. The exit belongs to the branch
+#    that needs it, not to the file.
 # --- END icam365 agent supervisor ---
