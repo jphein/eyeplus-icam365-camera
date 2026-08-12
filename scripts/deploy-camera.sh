@@ -830,6 +830,13 @@ else
       { cat \"\$F\"; cat \"\$H\"; } > \"\$H.icam.new\"
     fi
     cp \"\$H.icam.new\" \"\$H\" && rm -f \"\$H.icam.new\" \"\$F\"
+    # 🔴 chmod +x, INSIDE the /bak-rw window the write already opened. `cp` onto an
+    #    existing file PRESERVES the destination mode, so we silently inherited the
+    #    vendor's 644 and never set the bit — and start.sh EXECS this path rather
+    #    than sourcing it, so 644 means the whole file, our block included, never
+    #    ran. Three real reboots proved persistence broken three different ways and
+    #    this was the third.
+    chmod 755 \"\$H\"
   "
   # 🔴 A boot hook that does not parse is a camera that may not boot, and the
   #    recovery is a ladder and a card. Check on the device, and roll back to the
@@ -844,6 +851,16 @@ else
   n="$(cam_sh "grep -c '$BEGIN_MARK' '$HOOK'" | tr -d '\r\n')"
   [ "$n" = "1" ] && ok "exactly one supervisor block present (idempotent)" \
                  || { need false; bad "$n blocks present — expected 1"; }
+  hmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+  case "$hmode" in
+    *x*) ok "hook is EXECUTABLE ($hmode) — start.sh execs this path, it does not source it" ;;
+    '')  need false; bad "cannot read back the hook's mode" ;;
+    *)   need false
+         bad "hook is NOT executable ($hmode). start.sh invokes it as a bare path, so"
+         bad "exec fails 'Permission denied' and the whole file — our block included —"
+         bad "never runs. That is the 2026-08-12 wall failure: zero trace after a real"
+         bad "reboot. chmod inside the /bak-rw window failed; check the mount state." ;;
+  esac
   prove_reachable || { need false; }
 fi
 
@@ -911,8 +928,35 @@ else
     case "$wd_before" in ''|*[!0-9]*) wd_before=0 ;; esac
     # Run the REAL restore body once — the same function the boot loop calls, not a
     # copy of it. No resident supervisor is required and none is left behind.
-    cam_put "$FRAG" "$STORE/.verify.sh"
-    out="$(cam_sh "ICAM_ONESHOT=1 sh '$STORE/.verify.sh' 2>&1; rm -f '$STORE/.verify.sh'")"
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 EXEC THE INSTALLED FILE BY BARE PATH. DO NOT `sh` A COPY.
+    # ═══════════════════════════════════════════════════════════════════════
+    # This used to `cam_put` the fragment and run `sh /bak/icam365/.verify.sh`,
+    # which exercised the block's LOGIC and was structurally incapable of noticing
+    # that the installed hook was not executable. That is why it "proved
+    # persistence" three times while three real reboots failed three different ways
+    # — append-past-exit-0, then reachability, then executability. Invoking through
+    # `sh` supplies the interpreter, so the execute bit never matters; the firmware
+    # does not supply one.
+    #
+    # 🔑 So the verify now runs the REAL artifact the way the firmware does: a bare
+    #    path, requiring +x, its own shebang, on the actual filesystem (which also
+    #    catches a `noexec` mount that chmod cannot fix). ICAM_ONESHOT=1 makes our
+    #    block run once instead of looping, and the terminator inside the block
+    #    stops execution before a line of vendor code — so this is safe to run on a
+    #    live camera, and safe ONLY because of that terminator.
+    #
+    # 🔑 It also retires the last "verify a copy" in this tool. Every earlier proof
+    #    tested something adjacent to the thing that had to work.
+    out="$(cam_sh "ICAM_ONESHOT=1 '$HOOK' 2>&1; echo \"__rc=\$?\"")"
+    case "$out" in
+      *__rc=0*) ok "the installed hook EXECUTED by bare path (+x, shebang, fs exec all real)" ;;
+      *) need false
+         bad "executing '$HOOK' as a bare path FAILED — this is exactly what the"
+         bad "firmware does at boot, so the hook would not run. Check +x and whether"
+         bad "$BAK_MNT is mounted noexec." ;;
+    esac
+    out="$(printf '%s' "$out" | sed 's/__rc=[0-9]*//')"
     [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /'
     miss=""
     for f in /tmp/icam365_mqtt_agent /tmp/ha-tts/ack_full.wav /tmp/ha-tts/ack.wav /tmp/ha-tts/nope.wav; do
