@@ -598,7 +598,45 @@ fi
 if [ "$REVERT" = 1 ]; then
   say "REVERT — remove the block and the store"
   if [ "$COMMIT" = 1 ]; then
-    cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 REVERT MUST RESTORE THE MODE, NOT ONLY THE CONTENT.
+    # ═══════════════════════════════════════════════════════════════════════
+    # Stripping the block alone left the file at 755 — because the install chmods it
+    # — while DELETING the terminator that lived inside the block. Net effect of a
+    # "revert": an executable vendor hook whose never-run bind-mount and dropbear
+    # lines go LIVE at the next boot. That is precisely the trade declined in the
+    # install path, reintroduced by the undo, and it opens a window that matters:
+    # the standard repair sequence is revert-then-redeploy, and this wall
+    # self-reboots on its own schedule (it did at 10:56).
+    #
+    # 🔑 So revert now RESTORES THE PRISTINE BACKUP with -p, which is byte-AND-mode
+    #    identical to what the vendor shipped. That is what "revert" should have
+    #    meant all along: put back the file, not un-edit it. Surgical removal was
+    #    always the weaker guarantee — it can only undo what it knows it changed,
+    #    and the mode was changed somewhere else.
+    if cam_sh "[ -f '$HOOK.icam.bak' ] && echo yes" | grep -q yes; then
+      cam_sh "cp -p '$HOOK.icam.bak' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+      rmode="$(cam_sh "ls -l '$HOOK' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+      bmode="$(cam_sh "ls -l '$HOOK.icam.bak' 2>/dev/null | awk '{print \$1}'" | tr -d '\r\n')"
+      if [ -n "$rmode" ] && [ "$rmode" = "$bmode" ]; then
+        ok "restored pristine content AND mode ($rmode) from the backup"
+        case "$rmode" in
+          *x*) warn "the pristine hook was ALREADY executable — so the vendor's lines"
+               warn "do run on this unit, and reverting restores that. Expected on a"
+               warn "unit unlike the wall; worth knowing before the next boot." ;;
+        esac
+      else
+        # cp -p is a flag; this checks the EFFECT. busybox options are not promises.
+        need false
+        bad "mode NOT restored: hook is '$rmode', backup is '$bmode'. If the hook is"
+        bad "executable and the backup was not, the vendor's never-run code is now"
+        bad "LIVE at the next boot. Fix with: chmod <backup mode> '$HOOK'"
+      fi
+    else
+      warn "no pristine backup — stripping the block only, and NOT touching the mode"
+      warn "(nothing here installed this hook, so nothing here should re-mode it)"
+      cam_sh "sed -i '/$BEGIN_MARK/,/$END_MARK/d' '$HOOK' && sh -n '$HOOK' && echo REVERTED"
+    fi
     cam_sh "rm -rf '$STORE'"
     ok "block removed, store deleted. The running agent is left alone — kill it"
     ok "explicitly if you want it gone now; a revert should not blind JP's button"
