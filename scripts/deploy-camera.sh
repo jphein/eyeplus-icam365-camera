@@ -1146,6 +1146,42 @@ else
     #    before letting them mean anything. A high-water mark taken BEFORE the action
     #    is the cheapest form of that, and it also gives the honest third answer:
     #    nothing new was written, which is a finding rather than a blank.
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 THE VERIFY RUNS IN A RICHER ENVIRONMENT THAN BOOT — SO IT IS AN UPPER
+    #    BOUND ON CAPABILITY. IT CAN PASS WHERE A REAL BOOT FAILS.
+    # ═══════════════════════════════════════════════════════════════════════
+    # team-lead predicted the next failure would live in the one link --verify-run
+    # does not replicate: we exec the hook from an ssh session, a real boot reaches it
+    # from start.sh:67 with whatever environment pre-init has. The concrete exposure
+    # is PATH, and it does not stop at the hook — the agent inherits it:
+    #
+    #     /bin/httpclt   ABSOLUTE  -> speaker is PATH-independent, safe
+    #     gio -g <pin>   BARE NAME -> the BUTTON resolves via PATH
+    #     amixer         BARE NAME -> the GAIN resolves via PATH
+    #     ps | grep      BARE NAME -> capture-alive AND the supervisor's own guard
+    #
+    # 🔴 So a thin boot PATH produces a PARTIAL failure, which is the worst shape
+    #    available here: the agent starts, connects, publishes retained "online", HA
+    #    goes green — and the button never reads while the gain never applies. Every
+    #    self-report cheerful, two of three functions dead.
+    #
+    # This reports WHERE those tools live so the PATH risk is legible before a reboot
+    # rather than diagnosed after one. It deliberately does not invent a "boot-like
+    # PATH" to test against — guessing the premise is the error this whole day was
+    # made of. `which` is not used: it lies here, reporting dangling busybox symlinks
+    # as present.
+    for t in gio amixer ps grep; do
+      loc="$(cam_sh "for d in /bin /sbin /usr/bin /usr/sbin /home/bin /bak/bin; do [ -x \"\$d/$t\" ] && echo \"\$d/$t\"; done" | tr '\r\n' ' ')"
+      if [ -n "$loc" ]; then
+        printf '      tool: %-7s -> %s\n' "$t" "$loc"
+      else
+        warn "tool: $t NOT FOUND in the usual dirs — if the boot PATH misses it, the"
+        warn "agent starts and looks healthy while the function using it is dead."
+      fi
+    done
+    warn "these resolve via PATH at boot, not via absolute paths. If the next real"
+    warn "reboot gives a CONNECTED agent with a DEAD BUTTON, this is the first place"
+    warn "to look — not the MQTT path, which will look perfect."
     wd_new="$(cam_sh "awk -v n=$wd_before 'NR>n' /tmp/icam365-watchdog.log 2>/dev/null")"
     if [ -n "$wd_new" ]; then
       printf '%s\n' "$wd_new" | sed 's/^/      wd: /'
