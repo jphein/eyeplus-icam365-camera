@@ -18,12 +18,12 @@ something**.
 **`icam365-01` is production.** It goes outside, up by the cars, on a ladder.
 `icam365-02` is the lab unit and is expendable — do destructive work there.
 
-- **No power-cycle testing on `icam365-01`.**
-- **No write-probing vendor ports on `icam365-01`.** A single stray byte to `:20202`
+- **No power-cycle testing on `icam365-01`.** Mechanism: none yet (2026-12-10).
+- **No write-probing vendor ports on `icam365-01`.** A single stray byte to `:20202` Mechanism: none yet (2026-12-10).
   knocks a camera off the network. Note `echo > /dev/tcp/host/port` **connects and
   writes a newline** — it is a port *write*, not a scan. That has already
   de-provisioned a device on this network.
-- **Do not re-run `/setwifi` on `icam365-01`.** It would send `userid:"0"` over whatever
+- **Do not re-run `/setwifi` on `icam365-01`.** It would send `userid:"0"` over whatever Mechanism: none yet (2026-12-10).
   binding that unit holds. ⚠️ **The rule stands; its old stated reason does not.** This
   used to read *"its 2024 cloud pairing is the only reason it survives power cuts"* — that
   attribution is **retracted to unproven** (2026-08-06): the only 2024 pairing record in HA
@@ -40,7 +40,7 @@ something**.
   deliberate. Rehearse on `icam365-02`.
   The HA controls are present on purpose — JP restored them 2026-08-06 because a
   missing control reads as *broken*, not as *protected*. Do not remove them again.
-- **Do not retire the legacy SSID** (`my-iot-ssid` in these notes). Both cameras are
+- **Do not retire the legacy SSID** (`my-iot-ssid` in these notes). Both cameras are Mechanism: none yet (2026-12-10).
   still on it and can only be re-provisioned from their own setup AP — retiring it
   costs a physical visit per unit.
 - **Any WAN exception is scoped to `icam365-02`'s address only**, never the camera VLAN
