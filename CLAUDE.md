@@ -19,11 +19,11 @@ something**.
 `icam365-02` is the lab unit and is expendable — do destructive work there.
 
 - **No power-cycle testing on `icam365-01`.** Mechanism: none yet (2026-12-10).
-- **No write-probing vendor ports on `icam365-01`.** A single stray byte to `:20202` Mechanism: none yet (2026-12-10).
+- **No write-probing vendor ports on `icam365-01`.** A single stray byte to `:20202`
   knocks a camera off the network. Note `echo > /dev/tcp/host/port` **connects and
   writes a newline** — it is a port *write*, not a scan. That has already
-  de-provisioned a device on this network.
-- **Do not re-run `/setwifi` on `icam365-01`.** It would send `userid:"0"` over whatever Mechanism: none yet (2026-12-10).
+  de-provisioned a device on this network. Mechanism: none yet (2026-12-10).
+- **Do not re-run `/setwifi` on `icam365-01`.** It would send `userid:"0"` over whatever
   binding that unit holds. ⚠️ **The rule stands; its old stated reason does not.** This
   used to read *"its 2024 cloud pairing is the only reason it survives power cuts"* — that
   attribution is **retracted to unproven** (2026-08-06): the only 2024 pairing record in HA
@@ -32,7 +32,7 @@ something**.
   reason, and do not weaken the rule on the strength of the retraction — an unknown cause is
   a reason for more care, not less. Also note `/setwifi` is honoured in **AP mode** and *silently ignored* in
   **station mode** — every "it just works" note predates that discovery and was true
-  only for the state it was tested in.
+  only for the state it was tested in. Mechanism: none yet (2026-12-10).
 - **PTZ on `icam365-01` is allowed but deliberate.** There is no position feedback, no
   presets and no home. ⚠️ The aim is **not** irreversible — corrected 2026-08-06: the camera
   stops dead at repeatable mechanical limits, so `act=3` then `act=9` is a working
@@ -40,9 +40,9 @@ something**.
   deliberate. Rehearse on `icam365-02`.
   The HA controls are present on purpose — JP restored them 2026-08-06 because a
   missing control reads as *broken*, not as *protected*. Do not remove them again.
-- **Do not retire the legacy SSID** (`my-iot-ssid` in these notes). Both cameras are Mechanism: none yet (2026-12-10).
+- **Do not retire the legacy SSID** (`my-iot-ssid` in these notes). Both cameras are
   still on it and can only be re-provisioned from their own setup AP — retiring it
-  costs a physical visit per unit.
+  costs a physical visit per unit. Mechanism: none yet (2026-12-10).
 - **Any WAN exception is scoped to `icam365-02`'s address only**, never the camera VLAN
   and never `icam365-01`. The VLAN is default-deny to WAN **by JP's explicit decision**;
   do not open it to make a cloud feature work. A previous scoped window was approved,
