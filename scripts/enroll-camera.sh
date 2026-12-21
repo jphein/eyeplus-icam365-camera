@@ -37,12 +37,18 @@ die() { echo "$*" >&2; exit 1; }
 [ -n "$HA_TOKEN" ] || die "Set HA_TOKEN (a long-lived access token)."
 
 ha() { # ha <method> <path> [json]
+    # The token goes to curl as a config line on stdin, never in curl's argv (a process's argv is
+    # world-readable through /proc/<pid>/cmdline and ps); printf is a bash builtin, so no exec gets it as an
+    # argument either. That config line is safe only for a JWT (base64url and dots: no quote, backslash or
+    # newline), so anything else is refused. Flow 7c094198; scripts/test_token_not_in_argv.sh.
     local m="$1" p="$2" d="${3:-}"
+    case "$HA_TOKEN" in ''|*[!A-Za-z0-9._-]*) echo "HA token is not JWT-shaped (base64url and dots); refusing" >&2; return 2 ;; esac
     if [ -n "$d" ]; then
-        curl -s -m 30 -X "$m" -H "Authorization: Bearer $HA_TOKEN" \
-             -H 'Content-Type: application/json' -d "$d" "$HA_URL$p"
+        printf 'header = "Authorization: Bearer %s"\n' "$HA_TOKEN" |
+            curl -s -m 30 -K - -X "$m" -H 'Content-Type: application/json' -d "$d" "$HA_URL$p"
     else
-        curl -s -m 30 -X "$m" -H "Authorization: Bearer $HA_TOKEN" "$HA_URL$p"
+        printf 'header = "Authorization: Bearer %s"\n' "$HA_TOKEN" |
+            curl -s -m 30 -K - -X "$m" "$HA_URL$p"
     fi
 }
 
