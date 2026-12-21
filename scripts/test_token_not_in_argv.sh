@@ -41,7 +41,8 @@ EOF
 chmod +x "$work/bin/curl"
 funcs=""
 for fn in $FUNCS; do
-  body=$(sed -n "/^${fn}() *{/,/^}/p" $S)
+  # A function ends at a line that is "}" alone or ends in "; }" (one-liners, "cmd; }" closers).
+  body=$(awk -v fn="$fn" '$0 ~ "^" fn "\\(\\) *\\{" { on = 1 } on { print } on && ($0 ~ /^}/ || $0 ~ /; *}[[:space:]]*$/) { on = 0 }' $S)
   [ -n "$body" ] && funcs+="$body"$'\n' || bad "function $fn() not found"
 done
 ( eval "$funcs"; PATH="$work/bin:$PATH" CURL_LOG="$work/c" call "$sentinel" "http://127.0.0.1:9" </dev/null ) >/dev/null 2>&1 || true
