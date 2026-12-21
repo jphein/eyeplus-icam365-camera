@@ -21,7 +21,8 @@ sentinel="tok-7c094198-SENTINEL"
 
 # 1. Static: no code line expands a variable into a Bearer header or a -u user:password (comments are not argv).
 pat='Bearer \$|Bearer "\$|-u "?[A-Za-z0-9_.-]*:\$'
-[ "$(printf 'curl -H "Authorization: Bearer $TOKEN" x\n' | grep -cE "$pat")" = 1 ] \
+ctl='curl -H "Authorization: Bearer $TOKEN" x'   # argv-secret-ok: the scan's planted control, never run
+[ "$(printf '%s\n' "$ctl" | grep -cE "$pat")" = 1 ] \
   && ok "static: the pattern sees a planted argv header (control)" || bad "static: control not seen"
 for f in $S; do
   hits=$(grep -nE "$pat" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
