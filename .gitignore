@@ -1,1 +1,3 @@
 captures/
+.secret-scan-allow
+__pycache__/

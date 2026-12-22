@@ -81,10 +81,30 @@ to the right ones.
 - **Identify cameras by the real MAC from the DHCP reservation or the AP association
   list.** ❌ **The advice to use ONVIF `unique_id` is RETRACTED (2026-08-06)** — it decodes
   to six *consecutive* integers each larger than `0xff`, so it is a formatted pointer, not
-  a MAC, and **[I]** is plausibly a per-firmware constant. If so, every camera on the same
-  firmware presents the same one. The serial is a shared placeholder (`12345679890`), and
-  the informal "cam #N" numbering is inconsistent across source notes — the same physical
-  camera has been called #1 and #2 in different sessions.
+  a MAC. It was **[I]** "plausibly a per-firmware constant".
+
+  ✅ **UPGRADED TO [M] (2026-08-07). Two physically distinct 57.x units with different real
+  MACs report the IDENTICAL ONVIF `unique_id`, and it is unchanged across a power-cycle.**
+  Both halves were needed: identical-across-devices alone could be coincidence if the value
+  varied per boot. It does not.
+
+  > 🔴 **HA keys its config entry and device registry on `unique_id`. Two cameras sharing one
+  > do not error — the second silently TAKES OVER the first.** You add camera five and camera
+  > one disappears, with nothing in any log to explain it. This is the repo's signature hazard
+  > in a new place: not a failure, a silent substitution that looks like it worked.
+
+  🔑 **It is a reporting defect, not an absent identity** — the device carries a distinct
+  per-unit MAC and reports it correctly over the shell (`/sys/class/net/wlan0/address`).
+  ONVIF simply does not surface it. So key on the real MAC, which is also what the local
+  cloud's `/api/devices` carries per unit.
+
+  ⚠️ **Scope: measured on 57.x.** On **47.x** the ONVIF serial is `cloudCam-<mac>` and
+  *embeds* the real MAC, so there the serial is the most convenient correct identifier —
+  *"never identify by serial"* is a **57.x rule, not a fleet rule.**
+
+  The serial on 57.x is a shared placeholder (`12345679890`), and the informal "cam #N"
+  numbering is inconsistent across source notes — the same physical camera has been called
+  #1 and #2 in different sessions.
 
 Label every claim **measured** or **inferred**. The `icam365-01` persistence row is
 inferred on purpose — confirming it would mean breaking the production camera to learn
