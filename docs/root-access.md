@@ -26,6 +26,70 @@ Power the camera on. The firmware runs it **as `uid=0(root)`** during boot.
 > command, and it is the one thing here that can brick a unit rather than merely inconvenience it.
 > **`find` the card and confirm no `firmware.bin`, `*.bin`, `OTA*`, `rootfs_y*` or `home_y*` before
 > it goes near a camera.** If the card has ever held camera firmware, reformat rather than delete.
+>
+> ### 🔴 On 47.x the card check is NOT sufficient — there are four trigger paths, and two are on the device
+>
+> **[M]**, read from `.224`'s `/home/start.sh` on 2026-08-06. Each calls
+> `/home/unpack "$BOARD_ID" <path> /tmp`:
+>
+> | line | path | on the card? |
+> |---|---|---|
+> | 109 | **`/home/firmware.bin`** | ❌ **no — on flash** |
+> | 130 | `/mnt/firmware.bin` | ⚠️ `/mnt` is **tmpfs** on 47.x, not the card |
+> | 356 | 🔴 **`/tmp/firmware.bin`** | ❌ **no — and `/tmp` is where anyone would casually scratch** |
+> | 359 | `/mnt/mmc01/0/firmware.bin` | ✅ yes |
+>
+> ⚠️ **The guard above inspects the card. Three of these four are not on the card**, so on 47.x
+> **a reader who performs the card check exactly as written would believe they are covered and
+> would not be.** That is worse than no guard, because a passed check ends the search.
+>
+> ✅ **The rule that covers both platforms: never create a file named `firmware.bin` anywhere on
+> these devices or on media that mounts into them** — not in `/tmp`, not as a scratch name, not
+> "just to test the path". **Guard the filename, not the location.**
+>
+> ### ✅ CLOSED 2026-08-07 — 57.x has the same hole. `[?]` → `[M]`.
+>
+> `grep -n firmware.bin /bak/start.sh` on `.223` (Augentix `57.0.2.0`), `nebula-shellhunt`:
+>
+> | line | path | invocation |
+> |---|---|---|
+> | 163 | **`/home/firmware.bin`** | `sdc_tool -d $BOARD_ID -c /home/model.ini …` |
+> | 293 | `/mnt/firmware.bin` | `sdc_tool -d $BOARD_ID -c /home/model.ini …` ← **the only one the old guard covered** |
+> | 596 | 🔴 **`/tmp/firmware.bin`** | `sdc_tool -d $BOARD_ID /tmp/firmware.bin` |
+>
+> **Three paths. One is the card.** The guard as written covered **1 of 3 on 57.x** and 1 of 4 on
+> 47.x. **Both platforms, same hole.**
+>
+> ## 🔴 The `/tmp` path is the dangerous one, and it is a DELAYED brick
+>
+> ```sh
+> umount /p2pcam
+> if [ -f /tmp/firmware.bin ]; then
+>         mount -o rw,remount /bak
+>     sdc_tool -d $BOARD_ID /tmp/firmware.bin      # <- note: NO -c model.ini
+>     sync
+> else
+>     echo "Crashed ? dump log..."
+> ```
+>
+> * **It fires on shutdown or `p2pcam` exit — not at boot.** So a file dropped in `/tmp` **arms a
+>   flash that goes off later**, at a moment nobody associates with having created it. **A delayed
+>   brick is far worse than an immediate one: the causal link is invisible**, and the obvious
+>   suspect will be whatever happened at shutdown.
+> * **`/tmp` is tmpfs — the default place anyone scratches a file.** `/home` at least looks like
+>   config; nobody hesitates before writing to `/tmp`.
+> * **[I]** It omits `-c /home/model.ini`, which the other two pass — **a different, less-checked
+>   flash mode.**
+>
+> ✅ **The guard, now fully specified for both platforms:**
+> **No file named `firmware.bin` in `/tmp`, `/home`, `/mnt`, or on the card — ever, on any unit.**
+> On 57.x the `/tmp` one triggers **at shutdown, not at boot**, so "it didn't flash when I rebooted"
+> is not evidence that it is safe.
+>
+> ⚠️ **A grep for the hazard string also matches the *documentation* of the hazard.** The same
+> search flagged `/bak/custom_pre_init.sh` — which turned out to contain only the safety comment
+> *"Never writes anything named `firmware.bin`."* **A boot hook was nearly reported as a brick
+> vector. Read the match before reporting the hit.**
 
 > ⚠️ **A card smaller than 2 GB silently does nothing** on at least one hook in this family — a
 > perfect false negative.
@@ -72,6 +136,23 @@ credential is needed and **nothing on the device is modified** — no bind-mount
 edits. Pull the card, power-cycle, and the unit is bit-for-bit stock.
 
 ⚠️ **Removing the card does not stop a running `telnetd`.** Only a power cycle does.
+
+> ### 🔴 Say it plainly: `:2323` is an **unauthenticated root shell on the camera VLAN**
+>
+> `telnetd -l /bin/sh` skips login *by design* — that is what makes it a reliable rescue hatch, and
+> it is also exactly what it sounds like. **Anyone who can reach the camera's address gets `uid=0`,
+> no credential, no log.** **[M]**
+>
+> This does not change the recommendation — it is the most reliable path onto these units and the
+> recovery net when SSH breaks. **It changes what the VLAN is carrying.**
+> [security.md](security.md) argues that VLAN isolation is the only control these cameras have;
+> **`:2323` is the strongest single reason that argument has to hold.** A credential leak exposes
+> data; this exposes the machine, to anyone, silently.
+>
+> ⚠️ **Scope: this is an INSTALLED-hook property, not stock.** A stock unit has no `telnetd` hook —
+> the archived flash dump has no such line in `start.sh`, and no `custom_pre_init.sh` at all. **[S]**
+> So this is a surface *this project adds* to every unit it provisions. **Know which units carry
+> it**, and treat "the camera VLAN is isolated" as a live dependency rather than a background fact.
 
 ## 🔴 SSH: four stacked defects, all producing the same symptom
 
@@ -121,9 +202,85 @@ connect and read the log. Guessing was hopeless: four causes, one message.
    ✅ `-r` only **reads**, so `/bak` may stay mounted **ro** — which is why this survives boot.
 4. **Bind-mount the escrow onto the passwd home**: `mount -o bind /bak/root /root`.
    **This must be in the boot hook**, before dropbear starts, or SSH breaks on the next reboot.
-5. **Put an `ssh-rsa` key in `authorized_keys`** and connect with
-   `-o PubkeyAcceptedAlgorithms=+ssh-rsa` — modern OpenSSH disables SHA-1 RSA signatures by
-   default, which this 2016 server is the only thing that speaks.
+
+> ### ⚠️ Consequence of step 4: **adding a user key is a `/bak` FLASH WRITE**
+>
+> The bind mount means `authorized_keys` physically lives at **`/bak/root/.ssh/authorized_keys`**,
+> on the **`ro` jffs2 boot partition**. So `-r` host keys can be *read* with `/bak` left `ro`
+> (which is why step 3 survives boot), but **adding or rotating a user key requires
+> `mount -o rw,remount /bak` → write → `sync` → remount `ro`.** **[M]**
+>
+> 🔴 That is a flash write on a device whose **firmware-flash trigger sits in `p2pcam`'s exit
+> path** — the standing hazard documented in [imaging-controls.md](imaging-controls.md). It is not
+> a reason to avoid the change; it is a reason not to do it casually or repeatedly.
+>
+> ✅ **Rehearse it with ZERO flash writes.** Bind-mount a `/tmp` copy over `/root`, put the
+> candidate `authorized_keys` there, and verify the key actually authenticates — *then* commit it to
+> flash. **[M]** 🔑 This converts an irreversible flash write into a dry run, and it is the pattern
+> to use for anything that lands in `/bak`. The general rule this repo keeps relearning: **verify by
+> effect before you pay the irreversible cost, not after.**
+>
+> ⚠️ **`cd /` before you `umount /root`.** Dropbear drops you into `/root`, so unmounting the
+> rehearsal mount fails with **`Device or resource busy`** — *your own shell* is the thing holding
+> it. **[M]** Harmless if you notice; the trap is that a teardown step failing **leaves the fake
+> `authorized_keys` mounted over the real one**, so the next login is authenticating against the
+> rehearsal. ✅ Run the rehearsal under `set -e` so a failed teardown **stops** rather than
+> proceeding to the flash write — that is what caught it, with `/bak` still `ro` and nothing
+> written.
+5. **Put an ECDSA (`nistp256`) key in `authorized_keys`.** ✅ No deprecated algorithms, and no client
+   flags **from a modern OpenSSH client** — ⚠️ **which is a condition, not a property.** See the
+   correction below before reaching for `ssh-rsa`, and the client-environment warning after it.
+
+> ### ⚠️ "It just works" holds for the CLIENT, not for every client on this network
+>
+> Measured 2026-08-10: from **OpenSSH 10.3p1** the ECDSA key connects with no flags. From a
+> **different client on the same network** — a container with an older/restricted SSH build — the
+> same connection **fails outright**: **[M]**
+>
+> ```
+> Unable to negotiate … no matching host key type found.
+> Their offer: ecdsa-sha2-nistp256,ssh-rsa
+> ```
+>
+> 🔑 **Note what it rejects: the camera's ECDSA *host* key, not your user key.** The key-type choice
+> is intact and correct; **the client simply won't accept the host's offer.** Two different things
+> that produce one error message, and only one of them is worth changing.
+>
+> ✅ **So the ECDSA recommendation stands** — but *"it just works"* is **conditional on the client**,
+> and the condition belongs here rather than a paragraph away. **The correction block below scopes
+> itself honestly (*"measured from OpenSSH 10.3p1"*); this line is what a hurried reader takes away**,
+> and it was false in at least one environment on this network.
+>
+> 🔴 **And the failure mode is a measurement trap.** It fails **fast — ~0.05 s, `rc=255`** — so any
+> timing loop run from that client returns **a full set of plausible sub-second numbers that are all
+> from failed connections.** *"SSH is cheap here, look elsewhere"* is an easy and completely wrong
+> conclusion to reach with evidence in hand. **Check the exit code before believing the clock.**
+
+> ### ✅ CORRECTED 2026-08-10: `ssh-rsa` is **not** the only option, and it is a time bomb
+>
+> Step 5 used to read *"put an `ssh-rsa` key in `authorized_keys` and connect with
+> `-o PubkeyAcceptedAlgorithms=+ssh-rsa` — which this 2016 server is the only thing that speaks."*
+> **The second half is wrong.**
+>
+> 🔑 **Dropbear 2016.74 on these units accepts ECDSA (`nistp256`) user keys** — measured from
+> OpenSSH 10.3p1. **[M]**
+>
+> The error was a reasonable one and worth naming: defect #4 above correctly rules out **ed25519**,
+> and "the newest type fails, so use the oldest" is a natural leap. **It skips the middle.**
+> ECDSA is older than ed25519, newer than SHA-1 RSA, and this 2016 server supports it.
+>
+> 🔴 **Why this matters more than tidiness: `ssh-rsa` works today and dies on a client upgrade.**
+> OpenSSH has disabled SHA-1 `ssh-rsa` **by default since 8.8** and continues to deprecate it. A
+> channel built on it needs `PubkeyAcceptedAlgorithms=+ssh-rsa` forever, on every client, and
+> breaks the first time someone upgrades a workstation or a container base image — **at which point
+> the failure lands on whatever depends on the camera, not on whoever chose the key type.**
+> That is this repo's signature hazard with a delay fuse: it looks like it works, until it silently
+> doesn't.
+>
+> ✅ **Use ECDSA.** `ssh-rsa` remains a working fallback — keep it documented, don't build on it.
+>
+> ℹ️ **This corrects the DOC, not the deployment.** The live integration already uses a dedicated
+> ECDSA key. **[M]**
 
 **Verified by effect on a live unit: `SSH_LOGIN_OK`, `uid=0(root)`, and two `ssh-keyscan`s
 returning identical fingerprints** — a stable host identity, where `-R` would have produced a
@@ -224,11 +381,30 @@ commented-out serial console permanently.
 /home/alarm.wav
 ```
 
-**[I]** `devParam.dat` is the obvious candidate for the WiFi credentials and the cloud binding —
-which makes it the place to look for
-[why some units forget their WiFi on a power cut](provisioning.md) and others do not. It is on
-`mtd4`, a separate partition from the rootfs. **Not yet read; recorded as the next thing to look
-at.**
+~~**[I]** `devParam.dat` is the obvious candidate for the WiFi credentials and the cloud binding…
+**Not yet read; recorded as the next thing to look at.**~~
+
+> ## ✅ CONFIRMED 2026-08-07 — `[I]` → `[M]`. It was read, and it is the WiFi store.
+>
+> **Measured by `nebula-shellhunt` on `.223`, from a pre-contamination `mtd4` dump:**
+> `devParam.dat` (1004 B, mode `----------`) holds, as **plain ASCII**, the WiFi **SSID**, the WPA
+> **PSK**, an **admin username** and a short **numeric credential**. `/home/extraParam.dat`
+> (5120 B, also mode `000`) is a second locked store, mostly empty.
+>
+> 🔑 **This closes a standing question and joins up two earlier results.** It is the file whose
+> deletion loses the network configuration — which is why `p2pcam` calling `remove()` on eleven
+> `/home` paths matters, and it is the missing link in
+> [why some units forget their WiFi on a power cut](provisioning.md).
+>
+> **Values are deliberately not recorded** — not here, not in scratch. The finder characterised the
+> file and destroyed the extraction workspace without writing the contents down. **Structure only;
+> this repo is public.** Security consequences: [security.md](security.md).
+>
+> ⚠️ **The prediction was registered before the measurement**, in this paragraph and again in the
+> incident analysis for the destroyed unit. **It was right — which is worth exactly as much as the
+> fact that it was written down first.** An inference confirmed after the fact by someone who knew
+> the guess is much weaker evidence than one recorded in advance, and the only thing separating the
+> two is the timestamp.
 
 ## Credentials
 

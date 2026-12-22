@@ -26,8 +26,17 @@ Note the codec and framesize lies point in *opposite directions*: ONVIF is right
 resolution and wrong about the codec, while the SDP is right about the codec and wrong about the
 resolution. There is no single source to trust.
 
-> **Identify these cameras by MAC, never by serial** — both units report the same placeholder
-> serial.
+> **Identify 57.x cameras by MAC, never by serial** — every 57.x unit reports the same placeholder
+> serial, so it distinguishes nothing.
+>
+> ⚠️ **This is a 57.x rule, not a fleet rule. [M]** On **xmedia 47.x the serial is a real, per-unit
+> identity** that embeds the MAC (`cloudCam-<mac>`), which makes it the *most convenient correct*
+> identifier there — no DHCP lookup needed. **The same field is worthless on one platform and
+> authoritative on the other.**
+>
+> 🔑 **A rule of the form "never trust field X" is only ever true of a build.** Carried across a
+> platform boundary it does the opposite of its job: here it would send you to a DHCP lease to
+> re-derive something the device was telling you correctly.
 
 ### `SystemReboot` is a no-op
 
@@ -97,6 +106,23 @@ client has every reason to conclude there is no usable PTZ.
 Those last two are the reason Home Assistant can never produce motion sensors for this camera.
 
 ## The ISAPI surface on port 80 is a dead end
+
+> ### ✅ Behaviourally confirmed against an unrelated camera, years apart
+>
+> `:80/` **302-redirects to `/index.asp`, which serves an empty reply.** **[M]**, `.223`.
+>
+> A day-one external report on a **GK7102-era** camera (`P05-7-C`, also `Ginatex-HTTPServer`)
+> describes it exactly: *"there is no way to use web browser to access any settings … it's redirect
+> to index.asp which is not loaded."* **[R]**
+>
+> 🔑 **Identical behaviour, different SoC vendor, years apart.** The firmware-stack identification —
+> **retracted at the *silicon* level, kept at the *firmware* level** — is now confirmed on a
+> **behavioural** detail rather than a banner string. **That is the stronger kind of evidence, and
+> precisely the kind the original vendor-string chain could never have produced:** a shared banner
+> shows two builds share a *name*; a shared bug shows they share *code*.
+>
+> Also re-confirmed on `.223`: `:80/onvif/snapshot` → empty reply, connection closed — **the dead
+> ONVIF snapshot URI, now on a third unit.**
 
 Port 80 also exposes an ISAPI-shaped surface — `<ResponseStatus>` in namespace
 `http://www.ginatex.com/ver10/XMLSchema`, i.e. a Hikvision-ISAPI clone. **It is unusable:**

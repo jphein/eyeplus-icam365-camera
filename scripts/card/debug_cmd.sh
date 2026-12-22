@@ -250,9 +250,18 @@ if [ -f "$CARD/SSH" ] && [ -f "$CARD/dropbearmulti" ]; then
     #  4. dropbear 2016.74 predates ed25519 USER keys. Put an ssh-rsa key in
     #     authorized_keys, and connect with -o PubkeyAcceptedAlgorithms=+ssh-rsa
     #     (modern OpenSSH disables SHA-1 RSA signatures by default).
+    #  5. THE HOME DIRECTORY ITSELF must not be group/world-writable, not just
+    #     .ssh and authorized_keys. Everything copied off the card inherits VFAT
+    #     permissions, which have no mode bits at all — so it all lands 0777, and
+    #     dropbear silently refuses pubkey auth on a world-writable $HOME.
+    #     Measured on a live camera: /root was drwxrwxrwx with a correct key in
+    #     place, and every login failed with "Permission denied (publickey)" —
+    #     which reads as WRONG KEY, not as bad permissions. The real reason was
+    #     only visible by running dropbear with -E -F and reading its own log.
     if [ -f "$CARD/authorized_keys" ]; then
         mkdir -p $RW/root/.ssh 2>/dev/null
         cp "$CARD/authorized_keys" $RW/root/.ssh/authorized_keys 2>/dev/null
+        chmod 700 $RW/root 2>/dev/null
         chmod 700 $RW/root/.ssh 2>/dev/null
         chmod 600 $RW/root/.ssh/authorized_keys 2>/dev/null
         log "ssh: authorized_keys -> $RW/root/.ssh/"
@@ -271,6 +280,30 @@ if [ -f "$CARD/SSH" ] && [ -f "$CARD/dropbearmulti" ]; then
         [ -f "$RW/etc/dropbear/dropbear_${k}_host_key" ] && \
             HOSTKEYS="$HOSTKEYS -r $RW/etc/dropbear/dropbear_${k}_host_key"
     done
+    # --- optional: icamagent, the self-discovery agent + web UI --------------
+    #
+    # The binary lives on the CARD (persistent) and RUNS from /tmp (tmpfs).
+    # That split is deliberate and both halves matter:
+    #   * /home has ~676 KB free on 47.x. A 183 KB binary there is a quarter of
+    #     the space the camera needs for its OWN WiFi config and PPCS identity —
+    #     filling it does not slow the camera, it stops it saving itself.
+    #   * the card is VFAT and carries NO EXECUTE BIT, so it cannot be run in
+    #     place. Copy to /tmp and chmod there. Running from /mnt fails with
+    #     "Permission denied", which reads as a corrupt build.
+    #   * /tmp is tmpfs, so the copy evaporates on reboot — which is fine,
+    #     because this hook re-stages it on every boot from the card.
+    #
+    # ⚠️ Entirely optional. No icamagent on the card => nothing happens, and the
+    # shell and SSH stages above are untouched.
+    if [ -f "$CARD/bin/icamagent" ]; then
+        cp "$CARD/bin/icamagent" /tmp/icamagent 2>/dev/null
+        chmod 755 /tmp/icamagent 2>/dev/null
+        AGENT_CMD="[ -f $CARD/bin/icamagent ] && { cp $CARD/bin/icamagent /tmp/icamagent 2>/dev/null; chmod 755 /tmp/icamagent 2>/dev/null; /tmp/icamagent -w 8088 </dev/null >/tmp/icamagent.log 2>&1 & }"
+        log "agent: icamagent staged -> /tmp, web UI will serve on :8088"
+    else
+        AGENT_CMD=""
+    fi
+
     if [ -n "$HOSTKEYS" ]; then
         SSH_CMD="mount -o bind $RW/root /root 2>/dev/null; $RW/sbin/dropbearmulti dropbear$HOSTKEYS -p 2222 2>/dev/null &"
         log "ssh: dropbear staged at $RW/sbin, host keys:$HOSTKEYS"
@@ -300,6 +333,9 @@ if [ -f "$CARD/PERSIST" ]; then
     if [ -n "$HOOK" ]; then
         install_hook "$HOOK" "$SHELL_CMD"
         [ -n "${SSH_CMD:-}" ] && install_hook "$HOOK" "$SSH_CMD"
+        # Agent last: it is the least important of the three, and a failure here
+        # must not affect the shell or SSH lines already installed above.
+        [ -n "${AGENT_CMD:-}" ] && install_hook "$HOOK" "$AGENT_CMD"
     else
         log "persist: no start.sh found in /bak or /home — nothing to hook"
     fi

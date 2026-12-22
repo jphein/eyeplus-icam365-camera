@@ -1,8 +1,221 @@
 # Home Assistant integration
 
-Both cameras are in HA via the **ONVIF** integration. What works, what cannot work, and the
-traps — several of which were believed and later refuted, so read the corrections rather than
-older notes.
+What works, what cannot work, and the traps — several of which were believed and later refuted,
+so read the corrections rather than older notes.
+
+> ## ⚠️ CORRECTED 2026-08-07 — this page used to open *"Both cameras are in HA via the ONVIF integration"*
+>
+> **`icam365-01` was destroyed 2026-08-06** (smoke from the SD-card slot; never to be
+> re-energised — see the project memory `carcam-destroyed-archive`). Its two ONVIF config entries
+> were **removed 2026-08-07**. The entity list below describes the *shape* of what the ONVIF
+> integration produces; it is not an inventory of what is live.
+>
+> 🔴 **And the reason those entries had to be hunted rather than noticed is the finding:**
+>
+> ### A dead camera served a frozen cached JPEG — and its tile looked healthier than the working ones
+>
+> After the camera was physically destroyed, `/api/camera_proxy` kept returning **HTTP 200, a
+> correct-looking content length, and byte-identical JPEG data forever.** [M]
+>
+> Every check that normally establishes a working camera tile passed:
+>
+> | check | result | what it actually measured |
+> |---|---|---|
+> | HTTP status | `200` | that something answered |
+> | content length | plausible, ~correct | that a JPEG-shaped body existed |
+> | image renders | ✅ a real scene | that *a* frame was served |
+> | **byte counts differ between fetches** | ❌ **identical every time** | **the only check that caught it** |
+>
+> **This inverts a rule recorded elsewhere in this repo.** `notes/ha-integration-notes.md`
+> verified a live camera with *"byte counts differ on every fetch → genuinely live frames, not a
+> cached placeholder."* That reasoning is sound and it is **the only one of these checks that
+> survives a dead camera.** Everything else agreed with a device that no longer existed.
+>
+> > **A cache makes a dead device indistinguishable from a healthy one on every instantaneous
+> > check.** Liveness is only observable **across time** — two fetches and a diff. A single
+> > successful fetch cannot establish it, no matter what it returns.
+>
+> Worse for triage: the frozen tile was **more** convincing than the working cameras', because a
+> real driveway tile changes and occasionally looks wrong (weather, glare, motion blur) while a
+> frozen one is always the same clean frame. **The healthiest-looking tile on the dashboard was
+> the dead one.**
+>
+> This is the same family as [the `200`-means-parsed rule](../README.md#the-one-thing-to-know),
+> and it is now recorded in [method.md](method.md#-the-pattern-and-the-habit-that-catches-all-of-it).
+
+---
+
+## 🔑 The fleet architecture — how the 5 cameras are actually wired, and why
+
+**Written as the deliverable's documentation. This is what is built, not what was planned.**
+**[M] 2026-08-07** unless marked.
+
+### The rule that shapes everything: the fleet does NOT use the ONVIF integration
+
+**Not a caution — an architectural decision, and the page must say why or someone will "improve" it
+back.**
+
+> 🔴 **Two 57.x cameras on the same firmware return a byte-identical ONVIF `unique_id`.** HA keys
+> the config entry, the device-registry `identifiers` **and** `connections`, and **every entity
+> `unique_id`** on it. **A collision does not error — the second camera silently takes over the
+> first.** You add camera five, camera one disappears, and nothing in any log explains it.
+> → [the collision section below](#-retracted-2026-08-06-deterministic-per-device-value--there-is-no-collision)
+>
+> ✅ **So cameras are added as `generic` config entries**, whose `unique_id` is a random ULID minted
+> by the config flow. **Collision is structurally impossible at any fleet size.**
+
+⚠️ **Scope:** this is a **57.x** defect. **47.x reports a real per-unit MAC and does not collide** —
+so *"never use ONVIF here"* is a 57.x rule, and applied fleet-wide it would push a working
+integration off a platform that never had the problem.
+
+### Per-camera capability is NOT uniform — the dashboard must not assume it is
+
+| | 57.x (`.223`, `.228`, `.230`) | **47.x (`.224`)** |
+|---|---|---|
+| JPEG snapshot | ✅ `:8001/snapshot` | 🔴 **HTTP 501 — deliberately unimplemented** |
+| Live view | JPEG tile, no decode anywhere | ⚠️ **RTSP only** — `webrtc-camera`, or no picture |
+| RTSP paths | `/0/av0`, `/0/av1` | **`/H264`, `/H264/sub`** |
+| Main resolution | 1080p | **720p** |
+| Can carry an HA label | ✅ registry entity | ❌ **YAML ffmpeg — no registry entry, so no label** |
+
+🔴 **A generator that assumes `:8001/snapshot` produces a broken tile for `.224`** — and **a broken
+tile still renders**, so the generator reports success.
+
+### How a camera reaches the dashboard — and the step the whole thing hangs on
+
+`custom:auto-entities` matches by **entity-id glob** and **label**. Onboarding therefore must:
+
+1. create a `generic` config entry **through the real config-flow API**, then
+2. 🔴 **rename** `camera.10_0_10_<n>` → `camera.icam365_<n>`, and
+3. **apply the `icam365` label.**
+
+> ⚠️ **HA derives a `generic` entry's entity_id from the HOST**, so an un-renamed camera lands as
+> `camera.10_0_10_<n>` and **matches no dashboard rule. It registers, the script exits 0, the
+> dashboard renders — and the camera is invisible.**
+>
+> 🔴 **So the "dynamic" property is closed by a script step, not by a property of the system.**
+> Record it as a **known conditional, not as done.**
+
+✅ **Verified end-to-end 2026-08-07** — the exact path a new camera takes, run reversibly on a live
+unit: entry created → **entity landed as `camera.10_0_10_223`** → labelled (`['icam365']`,
+confirmed by re-read) → renamed to `camera.icam365_<slug>` (confirmed by re-read) →
+`label_entities('icam365')` includes it → entry deleted, count restored. **[M]**
+
+> ⚠️ **The invisible shape was *observed*, not predicted.** `camera.10_0_10_223` existed on screen
+> before the rename. That is the difference between a hazard someone agreed with and one someone
+> saw.
+
+### 🔴 KNOWN LIMITATION — the 47.x tile renders BLACK, indefinitely [M]
+
+**`cloudcam_01` (the only 47.x unit) never displays in the browser**, while all four 57.x units
+render fine. JP confirmed it stays black rather than filling in late. Deprioritised 2026-08-07 —
+one camera, one platform.
+
+**What is measured, so nobody re-derives it:**
+
+| check | result |
+|---|---|
+| camera RTSP | ✅ `hevc 640×360` on demand, every attempt |
+| go2rtc stream `cloudcam_01` | ✅ loaded, correct source |
+| go2rtc MSE endpoint | ✅ HTTP 200 |
+| **time to first frame** | 🔴 **5.84 s** vs ~2.0 s for all four 57.x units |
+| tile in browser | 🔴 **black, permanently** |
+
+⚠️ **The 5.84 s is NOT the cause.** It was the obvious suspect — the camera stalls ~5 s after
+`PLAY` before sending a byte (RTSP negotiation itself takes 30 ms) — but a slow stream fills in
+late. **This one never fills in**, so the stall is a separate, real, and *insufficient* fact.
+
+🔑 **The stall is camera-side and deterministic. Four hypotheses were tested and refuted** — a
+keyframe wait (GOP is 3.2 s max and would vary; the measurement is constant), and ffmpeg probe
+tuning (`analyzeduration`/`probesize`/`nobuffer`/`low_delay` made it marginally *slower*). **No
+client-side option fixes it, so that whole direction is empty.**
+
+**Where to look next, untested [?]:**
+- **Browser-side decode.** 47.x has **no fallback**: `:8001/snapshot` returns **501 by design**, so
+  where a 57.x tile degrades to a JPEG, this one has nothing. If MSE cannot negotiate its HEVC
+  variant the tile is simply empty — which is exactly the observed symptom.
+- Whether its SPS/profile differs from the 57.x units in a way a browser rejects. Both report
+  `hevc 640×360`, so **the codec string is not the discriminator** and something finer is.
+- A go2rtc `#video=h264` transcode would sidestep decode entirely and is the cheapest test of
+  whether the problem is decode or transport.
+
+⚠️ **Do not conclude the camera is faulty.** Every layer up to the browser is measured working.
+
+### 🔴 Refresh rate — do NOT tune this up
+
+**Two cameras died under ~1 Hz snapshot polling.** 3–5 s produced identical results with no
+failures. **A JPEG tile IS a poll**, and a dashboard is the thing most likely to poll continuously
+and unattended. **[M]**
+
+> ⚠️ **The failure signature misleads toward the wrong fix.** A killed camera answers **HTTP 502** —
+> web server alive, imaging backend dead. **It still pings, port 80 still answers, and only the tile
+> stops updating**, so the natural diagnosis is *"dashboard bug"* and the natural fix is to refresh
+> **harder**.
+>
+> 🔴 **A blank tile on a pingable camera means back OFF.**
+
+⚠️ **And the floor is not a fleet constant.** The 47.x unit takes **~6 s** to produce a frame —
+*longer than the floor* — so polling it at 5 s overlaps requests and queues them.
+
+> ✅ **The safe form: the interval must exceed that camera's own response time.** Onboarding derives
+> it: `INTERVAL = max(5, ceil(measured_response × 4))`.
+
+🔑 **Live streams sidestep this entirely.** A persistent `go2rtc` stream pays the startup cost
+**once**, not per fetch — on the 47.x unit that cost is ~5 s of camera-side stall after `PLAY`.
+
+> ## ⚠️ This warning was stranded, and the stranding is worth recording
+>
+> It lived only on the dashboard as a markdown card. When the dashboard was tidied, the card was
+> removed on the stated basis that *"the knowledge isn't lost, it's in the repo."*
+>
+> 🔴 **It was not in the repo.** Measured after the fact: **zero** occurrences in `docs/` or
+> `README.md`, by hazard language or by status code. **The only surviving copies were a git commit
+> message and the card that had just been deleted.**
+>
+> **A stranded *retraction* leaves the next reader with an error. A stranded *hazard warning*
+> leaves them with nothing where a warning should be** — and this one is about a failure that has
+> already cost two cameras. **Verify the destination exists before removing the source.**
+
+### 🔴 Rename at onboarding only — and never key on the name
+
+Renaming is safe **only on an entity with no references yet.** Renaming an established entity breaks
+whatever points at it.
+
+> **Name it well; never key on it.** The dashboard keys on the **label**; identity keys on the
+> **real MAC**. The *name* is for humans and for one glob, and it is the one thing that may change.
+> **Conflating "name it usefully" with "key on the name" is what produced the card-type bug.**
+
+### ⚠️ Two `auto-entities` branches are dead — and they are dead for OPPOSITE reasons
+
+Measured: `label:icam365` → 3 entities ✅ live · `label:icam365_rtsp` → none ❌ ·
+`integration:icam365` → 0 entities ❌
+
+| branch | why dead | keep? |
+|---|---|---|
+| `integration: icam365` | **forward-wiring** — the custom component is not deployed yet. It is what will let discovery land **with no dashboard edit** | ✅ **keep** |
+| `label: icam365_rtsp` | 47.x is a **YAML ffmpeg camera with no registry entry**, so it *cannot* carry a label | ✅ **keep** |
+
+> ## 🔑 A fossil and a forward-wire are both dead branches, and they are opposite things.
+>
+> **A fossil is evidence a mechanism already failed.** **A forward-wire is a mechanism not yet
+> switched on.** Identical from the outside — **and the reader cannot tell them apart, which is the
+> entire problem.**
+>
+> **The fix is not deletion. It is that each says which it is.** Deleting a forward-wire trades a
+> documented intention for a future edit; leaving either unlabelled invites the next reader to
+> assume a redundancy that isn't there — **which is exactly how a hardcoded per-camera exception
+> came to exist here in the first place.**
+
+*(A third branch — a hardcoded `entity_id` for one camera — **was** a true fossil and has been
+removed, replaced by a comment. It had outlived its condition within hours of being written.)*
+
+> ✅ **And it is now *provably* safe to have removed, which is stronger than "looks dead".** It was
+> dead once when that camera was renamed; it is dead again because onboarding now **renames every
+> new camera away from that shape by construction.** **[M]**
+>
+> 🔑 **"Nothing currently matches it" and "nothing can match it" are different claims** — the first
+> is a fact about today's inventory, the second about the mechanism. **Only the second justifies
+> deletion**, and it is the first thing all day to make that move.
 
 ## Entities
 
@@ -178,6 +391,61 @@ The claim rested on a **two-unit sample whose firmware also differed** (`57.0.8.
 | `icam365-wall` | `…:df:ac:2e` | `57.0.2.0` | **identical** |
 | `icam365-01` | `…:df:d6:3f` | `57.0.8.0` | `3a80ec:…:3a80f1` |
 
+> ### ⚠️ Read the third row carefully — it invites an inference the evidence does not support
+>
+> `icam365-01` on `57.0.8.0` reports a *different* id, and the tempting conclusion is **"different
+> firmware ⇒ different id, so a mixed-firmware fleet is safe."** **That is one unit and one build.
+> It is `[I]`, not `[M]`.**
+>
+> **The safe statement for a fleet: same build ⇒ collides (measured). Different build ⇒ unknown.**
+> 🔴 **Nobody should rely on a firmware difference to keep two cameras apart.**
+>
+> *(Per-row review again: rows 1 and 2 carry the measurement; row 3 carries a temptation.)*
+
+### ✅ Confirmed independently, and both halves are now measured
+
+`nebula-shellhunt` measured `.223` at **uptime 1814 s — i.e. after a power cycle** — roughly four
+hours after this repo's earlier reading of the *same unit*. Byte-identical. **[M]**
+
+| property | status |
+|---|---|
+| **identical across two distinct devices** (same build) | ✅ **[M]** |
+| **unchanged across a reboot** on one device | ✅ **[M]** |
+
+> 🔑 **Neither half settles it alone, and that is worth stating.** A value that varied per boot
+> would collide only by coincidence; a value stable per boot could still have been per-device.
+> **"Per-build constant" needs both, and now has both.**
+
+### ✅ Which platforms are actually affected — 47.x does **not** collide
+
+**On xmedia 47.x, ONVIF `GetNetworkInterfaces` returns a real, well-formed, per-unit MAC**, not a
+formatted pointer — and the serial is `cloudCam-<mac>`, embedding the same value. **[M]**, measured
+on `.224` on 2026-08-06 (`GetNetworkInterfaces` read directly), with the serial half independently
+confirmed by `lucid-camprobe` on 2026-08-07.
+
+| platform | ONVIF `HwAddress` | collides in HA? |
+|---|---|---|
+| **Augentix 57.x** | formatted pointer, **per build** | 🔴 **yes — measured on two units** |
+| **xmedia 47.x** | **a real per-unit MAC** | ✅ **no** — safe to add via the ONVIF integration |
+
+> ⚠️ **So "never use the ONVIF integration for these cameras" is a 57.x rule.** Applied fleet-wide
+> it would push a working integration off a platform that never had the defect. **[I]** for 47.x
+> beyond `.224` — one unit, one build; the *mechanism* (a real MAC, not a pointer) is what makes it
+> likely to generalise, but that is reasoning, not measurement.
+
+### ✅ The fix, not just the hazard — key on the **real** MAC
+
+**The device does carry a per-unit identifier. ONVIF simply does not report it.** **[M]** That
+reframes this from *"these cameras have no usable identity"* to **"a reporting defect with an
+available workaround"** — a much better sentence for anyone deciding whether to deploy a fleet.
+
+The real `wlan0` MAC is distinct per unit, stable, and readable three ways:
+
+* the **DHCP reservation** on the gateway, or `fleet.yaml` — already the identity-of-record;
+* the **AP association list**;
+* **on the device itself: `/sys/class/net/wlan0/address`** — which reports it correctly even though
+  ONVIF does not. **The camera knows who it is; only the ONVIF layer is lying.**
+
 **Two physically distinct cameras on the same firmware return byte-identical ids.** It is
 deterministic *per build*, not per device — consistent with
 [the value being a formatted pointer rather than a MAC](../README.md#-retracted-2026-08-06-identify-these-cameras-by-unique_id).
@@ -284,8 +552,31 @@ separator — cause not determined). Renaming them via `config/entity_registry/u
 **only** the `entity_id` and **not** the `unique_id`, so it does not interact with the
 delete/re-add question at all.
 
+### 🔴 `/api/tts_get_url` returns `200` for a **completely dead** TTS engine
+
+Relevant the moment anyone wires speech to these cameras — see [audio-media.md](audio-media.md).
+
+**The call does not synthesise.** It returns a plausible URL in ~0.1 s and the engine renders
+**lazily, on first fetch**. So a broken engine — wrong host, unresolvable name, dead container —
+**looks perfectly healthy** right up until something fetches the clip and receives a bare `500`.
+**[M]**
+
+| | |
+|---|---|
+| ❌ Health-check that lies | call `/api/tts_get_url`, get `200`, conclude TTS works |
+| ✅ Health-check that works | **fetch the URL** and confirm audio bytes come back |
+
+🔑 **This is the repo's own rule — [a `200` means *parsed*, not *honoured*](../README.md) — landing
+on the Home Assistant side of the wire.** The cameras taught it; HA does it too. **Verify effects,
+not statuses, in both directions.** A timing tell: a call that returns far too fast for speech
+synthesis has not synthesised anything.
+
+⚠️ **Corollary for latency work:** timing `tts_get_url` alone makes TTS look free and sends you
+optimising the wrong layer. The synthesis cost shows up on the fetch.
+
 ## See also
 
+* [audio-media.md](audio-media.md) — the speaker, the mic, and `:8001/playaudio`
 * [ptz.md](ptz.md) — PTZ, and why testing it is destructive
 * [ai-and-events.md](ai-and-events.md) — why there are no motion sensors, and what to do instead
 * [security.md](security.md) — these cameras are unauthenticated

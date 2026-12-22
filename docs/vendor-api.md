@@ -1,19 +1,116 @@
 # The vendor API on port 8001, and the other ports
 
+> ## 🔴 PLATFORM SCOPE: this page is **Augentix 57.x only**. [M]
+>
+> Everything below was measured on 57.x units. **It does not hold on xmedia 47.x**, and the
+> difference is not cosmetic:
+>
+> | | 57.x (Augentix) | 47.x (xmedia, e.g. `.224`) |
+> |---|---|---|
+> | `:8001/snapshot` | ✅ 200, JPEG | 🔴 **HTTP 501 — deliberately unimplemented** |
+> | `/onvif/snapshot` | (unused) | ❌ HTTP 500, 0 bytes |
+> | RTSP paths | `/0/av0`, `/0/av1` | **`/H264`, `/H264/sub`** |
+> | Main stream | 1080p | **720p** — and ONVIF's resolution is *correct* here |
+>
+> 🔑 **The 501-vs-404 distinction is what makes this a finding rather than a failed search.**
+> `:8001` answers **404** for unknown paths and **501** for `/snapshot` — so the endpoint is
+> *recognised by the dispatcher and deliberately not implemented*, not a path someone failed to
+> guess. **Only that difference justifies changing a design**; "we couldn't find it" never does.
+>
+> **Both halves of the control are now measured, on both platforms:**
+>
+> | | |
+> |---|---|
+> | **47.x** (`lucid-camprobe`, `.224`) | `/snapshot` → **501**; `/image` and `/cover.jpg` → **404**. Three attempts each, deterministic. **So 47.x does *not* answer 501 to everything — it reserves it.** **[M]** |
+> | **57.x** (`nebula-shellhunt`, `.223`) | 8 paths probed; unknown paths → **404 uniformly**; 🔴 **no 501 anywhere on 57.x.** **[M]** |
+>
+> ✅ **So the platforms use different conventions for the same absence, and 501 is not either one's
+> "unknown path" answer.** **[I]** the 47.x server knows about `/snapshot` and declines it.
+>
+> 🔑 **This is the same distinction this repo already established one layer up** — ONVIF's
+> `500 + ter:ActionNotSupported` (*dispatched and declined*) versus a bare `400` (*unknown to the
+> dispatcher*) — **reappearing in plain HTTP.** A declined handler is a much better prospect than an
+> absent one: ✅ **[I] it may be re-enableable with root on a 47.x unit**, where an absent handler
+> could not be.
+>
+> ⚠️ **The caveat that made this solid is worth keeping visible.** The upgrade was offered
+> conditionally — *"it rests on 47.x using 404 for genuinely unknown paths; one probe of a nonsense
+> path settles it."* **That control already existed**, in the other agent's original measurement,
+> unseen by the person who asked for it. **Two agents each held one half and neither could see the
+> other's.**
+>
+> ⚠️ **Consequence for live view, and it breaks the standard pattern:** the JPEG-tile strategy
+> exists *because* JPEG needs no H.265 decoder. **47.x has no JPEG source at all**, so it needs a
+> transcode (go2rtc/Frigate) or no picture entity. See
+> [home-assistant.md](home-assistant.md).
+
 `Server: TAS-Tech IPCam`. Plain HTTP/1.1, **no authentication on anything**. `GET /` returns 404.
 
-## The whole API is two endpoints
+## The API is at least three endpoints, and the binary names 42
 
-**4826 paths were fuzzed** (SecLists `common.txt` plus ~60 camera/PTZ/AI-specific guesses).
-**Exactly two exist.** [M]
+> ### ✅ RETRACTED 2026-08-09: "the whole API is two endpoints"
+>
+> This section read **"4826 paths were fuzzed … Exactly two exist. [M]"** and concluded that **no
+> AI, detection, motion, event, configuration or authentication endpoint exists on `:8001`.**
+>
+> 🔴 **The conclusion is withdrawn. A third endpoint — [`/playaudio`](audio-media.md) — is
+> measured**, and `p2pcam`'s dispatch string table names **42 candidate tokens** including
+> `reloadcfg`, `flip`, `alert_light`, `sdformat`, `ptzposition` and `battery_info`.
+>
+> **The measurement was sound; the generalisation was not.** 4826 paths really did return 404 —
+> that is a fact about *the wordlist*. `playaudio`, `buleled`, `ircut_only` and `testdualsensor`
+> are not dictionary words and no wordlist was going to contain them. **The `[M]` label was the
+> worse error**: it attached a measurement's authority to an inference drawn far past it.
+>
+> 🔑 **And the endpoint list was on the device the whole time** — in `/bak/auto_test.sh`, the
+> factory burn-in script, and in `p2pcam`'s own `.rodata`. **When you already hold the firmware,
+> enumerate from the binary, not from SecLists.** 4826 guesses lost to one `cat`.
+
+### Confirmed working — three
 
 | Endpoint | Method | Result |
 |---|---|---|
-| **`/snapshot`** | GET | **200, `image/jpeg`, ~25 KB, 640×360 baseline JPEG.** No auth. Both cameras. |
-| **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). |
+| **`/snapshot`** | GET | **200, `image/jpeg`, [9.8–56.8 KB scene-dependent](#️-frame-size-is-a-distribution-not-a-number), 640×360 baseline JPEG.** No auth. **57.x only — 🔴 `501` on 47.x.** [M] |
+| **`/ptzctrl?act=<0–11>`** | GET | **200, body `OK`.** No auth. Both cameras. [Direction map unknown](ptz.md#the-vendor-ptz-endpoint--direction-map-unknown). [M] |
+| **`/playaudio?file=<path>`** | GET | **200, body `OK`**, blocks ~clip length, **plays a WAV out of the camera's speaker.** No auth. 🔑 **The only speaker path that exists** — see [audio-media.md](audio-media.md). [M] |
 
-Everything else in 4826 paths returned 404 — **no AI, detection, motion, event, configuration or
-authentication endpoint exists on `:8001`.** [M]
+### 🟡 Named in the binary, NOT verified — 39 more
+
+Read from the contiguous dispatch string region in `p2pcam` (`/bak/p2pcam.sqfs`), 57.x. **[S]**
+
+```
+view          cfgwnic       iwlist        get_sdc_status  ptzctrl*      fisheye_org
+veattr        reloadcfg     rstsys        whitelight      ircut         wexit
+4gstatus      wifitype      flip          alert_light     alarm         lensdc
+battery_info  cmei          sdformat      startageing     adc           ircut_only
+irctrl        testhard      testiperf     testreset       testredled    testblueled
+stopharding   humiture      ptzposition   tool2voicecfg   getfilemd5    runipc
+getptztype    playaudio*    redinfra      buleled         testdualsensor
+                                                          snapshot*
+```
+
+`*` = confirmed working. Parameter names seen adjacent: `para`, `name`, `mode`, `file`,
+`filepath`, `ssid`, `enable`, `authmode`, `encryptype`.
+
+> ### 🔴 Do not treat this list as an API. It is a list of leads.
+>
+> **`/bak/auto_test.sh` calls `cgi_cmd 'redled?mode=on'` — and `redled` does not exist as a string
+> anywhere in `p2pcam`** (exact-match grep, zero hits, while `buleled`, `redinfra`, `testredled`
+> and `testblueled` all hit). **[S]** So **the vendor's own factory script calls at least one
+> endpoint the firmware does not implement.**
+>
+> Nor is table membership proof: `view`, `flip`, `alarm` and `adc` are generic enough to belong to
+> some other table entirely, and the region demonstrably interleaves parameter names with paths.
+>
+> **Each one needs what `playaudio` got — present in the binary, *and* confirmed by effect.** On
+> this firmware a `200` means parsed, not honoured; here, a name means *present in a string table*,
+> not routed.
+
+⚠️ **Several are interesting well beyond audio and none are probed.** `reloadcfg` bears on whether
+`/bak/hwcfg.ini` edits need a reboot; `flip` on whether the [native image
+flip](imaging-controls.md) can be set without a flash write; `ptzposition` on the
+[absolute-position question](ptz.md). 🔴 **Probe on `icam365-02` only** — several of these names
+(`sdformat`, `rstsys`, `startageing`, `wexit`) are plainly destructive.
 
 ## `/snapshot` is the most useful thing on these cameras
 
@@ -21,7 +118,39 @@ authentication endpoint exists on `:8001`.** [M]
 curl -o frame.jpg http://192.168.1.21:8001/snapshot
 ```
 
-**Measured cost: ~54–90 ms, ~9.8 KB per frame.** [M] Cheap enough to poll at 1–2 fps.
+**Measured cost: ~32–90 ms per frame.** [M] Cheap enough to poll at 1–2 fps.
+
+### ⚠️ Frame size is a **distribution**, not a number
+
+This page previously gave the size **twice and inconsistently** — `~25 KB` in the table above and
+`~9.8 KB` here — and both were labelled measured, because **both were measured.** They are samples
+of a scene-dependent quantity, and quoting either as *the* size is the defect. Independent
+measurements to date, all **[M]**:
+
+| sample | source |
+|---|---|
+| **9.8 KB** | the low end, and the figure that propagated furthest |
+| ~25 KB | this page's table |
+| ~28.7 KB | 6 frames, `.23`, 2026-08-07 |
+| 33,546 B | HA VM, `.23`, 2026-08-07 |
+| 41 KB | [provisioning.md](provisioning.md) |
+| **56.8 KB** | the high end |
+
+**README.md already carried the correct statement** — *"9.8 KB – 56.8 KB, scene-dependent. **Do
+not budget bandwidth from one sample**"* — and every page that quoted a single figure was
+contradicting a warning this repo had already written down.
+
+> 🔑 **The instructive part is how the wrong shape survived.** Nobody measured badly. A single
+> sample got written as a scalar, was copied into other pages, and each copy read as corroboration
+> of the others. When the discrepancy finally surfaced, the natural move was to **pick a winner** —
+> and that would have replaced two honest samples with one confident wrong constant.
+>
+> **A range that disagrees with itself is not two claims to arbitrate between; it is evidence the
+> quantity is not a scalar.** Before reconciling two measurements, check whether the thing being
+> measured is allowed to vary.
+
+⚠️ A 3× error here changes the arithmetic for anyone costing a poll interval. **Budget from the
+top of the range**, not the middle and never the bottom.
 
 It matters more than a snapshot endpoint normally would, because it **sidesteps the HEVC
 problem entirely**. These cameras emit H.265 only, which Chrome and Firefox on Linux cannot
@@ -43,7 +172,7 @@ closed/reset, no ambiguous bucket); the other was confirmed by targeted probes. 
 | 554 | `TAS-Tech Streaming Server V100R001` | RTSP, no auth |
 | 3576 | ? | Open on **at least two** units. Silent to everything. Purpose unknown |
 | 6670 | vendor binary protocol | see below |
-| 8001 | `TAS-Tech IPCam` | the two endpoints above |
+| 8001 | `TAS-Tech IPCam` | the endpoints above — ⚠️ **not two**, [retracted 2026-08-09](#-retracted-2026-08-09-the-whole-api-is-two-endpoints) |
 | 20202 | HTTP | [`/setwifi` provisioning](provisioning.md) — **stays open after pairing** |
 
 ⚠️ **This used to read "identical surface except 3576, which only one has. Unexplained. [M]"**

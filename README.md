@@ -7,7 +7,9 @@ cloud blocked. First set up **2024-09-22**; revived, reverse-engineered and docu
 "iCam365" is the name on the box and the app; the hardware identifies itself as **EYEPLUS**.
 
 > 🔴 **These cameras leak their administrator password to anyone who asks, unauthenticated.**
-> VLAN isolation is the only thing protecting them. **[Read security.md first.](docs/security.md)**
+> VLAN isolation is what protects them at the boundary — ⚠️ **and since 2026-08-07 the boundary is
+> no longer sufficient**: a trusted, unauthenticated, state-mutating service now runs *inside* it.
+> **[Read security.md first.](docs/security.md)**
 
 ## The one thing to know
 
@@ -20,7 +22,7 @@ Six independent confirmations, all measured:
 | What it said | What was true |
 |---|---|
 | `POST /setwifi` → `200 OK` | Config **lost at the next power cycle** — the camera returned to AP mode |
-| `POST /setwifi` → `200 OK` **to a camera already on WiFi** | **Nothing happened at all** — no reboot, no re-association, still on the old network minutes later. [The same request is honoured in AP mode and ignored in station mode.](docs/provisioning.md#-setwifi-means-different-things-in-ap-mode-and-station-mode) |
+| `POST /setwifi` → `200 OK` **to a camera already on WiFi** | **Nothing happened at all** — no reboot, no re-association, still on the old network minutes later. [The same request is honoured in AP mode and ignored in station mode.](docs/provisioning.md#️-setwifi-means-different-things-in-ap-mode-and-station-mode--57x-m-47x-unmeasured) |
 | `SystemReboot` → `Rebooting in 90 seconds` | **Never rebooted.** Served snapshots for 5.5 min; DHCP lease timestamp unchanged |
 | `/ptzctrl?act=99` → `200 OK` | `99` is **not a valid action code** |
 | ONVIF `GetProfiles` → `H264` | Both streams are **H.265** (`ffprobe`, and the SDP says `H265/90000`) |
@@ -163,24 +165,58 @@ cause looks like an improvement.
 
 ## What works
 
+> ### ⚠️ SCOPE: this table is **Augentix 57.x** unless a row says otherwise
+>
+> It was written when the fleet was one platform, so it reads as a fleet capability list and is not
+> one. **[M] on 57.x throughout; 47.x is per-row `[?]` unless stated.** The per-unit picture is
+> [the fleet table](#the-fleet--four-cameras-three-platforms-three-firmware-builds).
+>
+> **Known 47.x differences already:** `Video` is **720p**, not 1080p, with different RTSP paths ·
+> `Snapshots` returns **501** · `Root shell` ✅ **holds on both** (the boot hook fires across
+> families, measured).
+>
+> 🔑 **I made this worse before I made it better, and the mechanism is worth keeping.** I scoped the
+> `Snapshots` row alone. **One scoped row among thirteen unscoped ones implies the other thirteen
+> were checked and found fleet-wide** — so a partial fix manufactured a claim nobody made. **The
+> same adjacency argument I had just written into `provisioning.md`: silence is not neutral when
+> the pieces sit together.** *Scope the table, or scope every row; scoping one row is the worst of
+> the three.*
+
 | | |
 |---|---|
 | ✅ Video | RTSP, no auth — **H.265 only**, 1080p main / 640×360 sub + PCM A-law. ⚠️ **Use the substream**: 12.35 fps clean vs the mainstream's ~9.3 fps with dropped GOPs — [measured](#specifications) |
-| ✅ Snapshots | [`:8001/snapshot`](docs/vendor-api.md#snapshot-is-the-most-useful-thing-on-these-cameras) — 640×360 JPEG, ~70 ms, no auth. **The best thing on these cameras.** |
+| ⚠️ Snapshots | [`:8001/snapshot`](docs/vendor-api.md#snapshot-is-the-most-useful-thing-on-these-cameras) — 640×360 JPEG, ~70 ms, no auth. **The best thing on the 57.x cameras** — 🔴 **and absent on 47.x, which answers `501`.** Not a fleet capability [M] |
 | ✅ PTZ | ONVIF `ContinuousMove` and HA's `onvif.ptz`. No presets, but the mechanical limits are repeatable, so **a "go to a known corner" macro exists** — aim is recoverable, not irreversible |
 | ✅ Local provisioning | [No cloud account needed](docs/provisioning.md) |
 | ✅ **Day/night (IR-cut)** | **Vendor channel only** — `SET_DAYNIGHT`, [measured by the image going monochrome and back](#specifications). ONVIF cannot: the imaging operations do not exist |
-| ✅ **Two-way audio** | **Vendor channel only** — `818` + G.711A on channel 5, [confirmed by ear at the device](#specifications). ONVIF has no backchannel at all |
+| ✅ **Image flip** | **Native — `/bak/hwcfg.ini` `sensor_position`**, applied in the ISP before encode (RTSP, snapshots, recording, OSD all fixed). Reboot required. [Details](docs/imaging-controls.md#-native-image-flip--the-right-layer-fixes-every-consumer) |
+| ✅ **ISP controls** | `df_set_flip` / `df_isp_daynight` / `df_set_fps` — vendor ISP command table, [from decompiled app + p2pcam strings](docs/imaging-controls.md#control-command-surface-from-the-decompiled-app--p2pcam-strings) |
+| ✅ **Two-way audio** | **Two vendor paths, neither of them ONVIF.** `818` + G.711A on channel 5 over P2P, and — far simpler — **`:8001/playaudio?file=<wav>`, one unauthenticated GET**, [both confirmed by ear at the device](docs/audio-media.md). ONVIF has no backchannel at all |
 | ✅ Availability monitoring | HA binary sensor + health sensor |
 | ✅ WiFi persistence | 🔑 **SOLVED — and it was never a save failure.** [The firmware deliberately DELETES the WiFi config](docs/provisioning.md#-solved--the-firmware-deletes-the-wifi-config-on-purpose) — `p2pcam` `remove()`s eleven `/home` paths including both backups — **while the camera is still running**, so the loss is invisible until the next boot. A [fix is deployed and verified on live flash](docs/provisioning.md#-the-fix--survive-the-wipe-rather-than-prevent-it) using a vendor hook that does not exist on stock units, modifying no vendor file. ⚠️ **The instruction that used to sit here — *"every camera needs one supervised app pairing before isolation"* — is withdrawn as premature.** It was derived from a cause that is [retracted to unproven](#-retracted-2026-08-06-icam365-01-was-app-paired-in-2024-with-cloud); the two units differ in **firmware** as well as pairing. If firmware is the real variable the correct instruction is *"run `57.0.8.0`"*, which is far cheaper. **Settle it on one spare before pairing twelve.** |
 | ❌ Position feedback / presets / home | Not implemented. **No way to restore a framing in software.** |
 | ❌ Motion events | [Structurally impossible over ONVIF](docs/ai-and-events.md) — though a **`tMotDet` thread runs on the device** |
-| ❌ AI detection / auto-tracking | Exists in hardware, [reachable only over the vendor P2P channel](docs/ai-and-events.md#where-the-features-actually-live) |
+| ❌ AI detection / auto-tracking | Exists in hardware, [reachable only over the vendor P2P channel](docs/ai-and-events.md#where-the-features-actually-live). Control via `AiDetect` (814/812), `MotionTrack` (32800/32802) — [full command table](docs/imaging-controls.md#control-command-surface-from-the-decompiled-app--p2pcam-strings) |
 | ❌ Reboot | ONVIF `SystemReboot` is a **no-op** — but a `tReboot` thread exists, so it is a wiring gap, not a missing capability |
 | ✅ **Root shell** | 🔑 **[SD card, one boot, no soldering](docs/root-access.md)** — the firmware execs `/mnt/debug_cmd.sh` as **uid=0** at boot. Linux 3.18.31, ARMv7 Cortex-A7, BusyBox 1.33 |
 | ❌ Authentication | On anything. See [security.md](docs/security.md) |
 
-## The two cameras
+## ⚠️ The two cameras — **SUPERSEDED. This describes a fleet of two; there are now five.**
+
+> **→ [The fleet — four cameras, three platforms, three firmware builds](#the-fleet--four-cameras-three-platforms-three-firmware-builds) is the current table.** This section is
+> kept for the per-unit detail it carries and for the retractions embedded in it, **not as a
+> description of the fleet.**
+>
+> 🔑 **The defect worth naming, because it is not the usual one:** the replacement table was
+> written and this one was never retired. **Both are internally consistent. Both look
+> authoritative. And the obsolete one has seniority by position** — it sits ~200 lines earlier, so
+> a reader meets it first and may never reach the other.
+>
+> **Adding the correct version is not the same as removing the incorrect one**, and the second half
+> is the half that gets skipped: writing the new table *feels* like completing the task. Nothing in
+> either section is wrong; **the defect is that both exist.**
+>
+> ⚠️ Contents below are **57.x, two units, and one of them destroyed** — see the row markers.
 
 | | `icam365-01` | `icam365-02` |
 |---|---|---|
@@ -189,9 +225,9 @@ cause looks like an improvement.
 | ONVIF `unique_id` | `3a80ec:…:3a80f1` | `3ab284:…:3ab289` |
 | Firmware | `57.0.8.0` | `57.0.2.0` — **older** |
 | Paired | ⚠️ **unproven** — see the retraction below | **local `/setwifi`, `userid:"0"`** [M] |
-| **Role** | 🔴 **production — going outside, by the cars** | 🧪 **lab — expendable** |
+| **Role** | ☠️ **DESTROYED 2026-08-06** — smoke from the SD-card slot; never to be re-energised. ~~production — going outside, by the cars~~ | 🧪 **lab — expendable** |
 | Extra open port | — | `3576`, purpose unknown |
-| Aim | untouched — **PTZ allowed, but deliberate** ([why](docs/ptz.md#ptz-on-icam365-01-allowed-deliberately-jp-2026-08-06)) | ⚠️ needs physical re-aiming after PTZ testing |
+| Aim | ☠️ moot — unit destroyed. ~~untouched; PTZ allowed but deliberate~~ | ⚠️ needs physical re-aiming after PTZ testing |
 
 > ### ❌ RETRACTED 2026-08-06: "identify these cameras by `unique_id`"
 >
@@ -247,13 +283,30 @@ cause looks like an improvement.
 > the tag. A regex for `HwAddress>` silently matches nothing, and a script that then reports
 > "changed" is reporting its own parse failure. Verify the artefact, not the exit code.
 
-### 🔴 Operational rules — `icam365-01` is production
+### ☠️ Operational rules — ~~`icam365-01` is production~~ — **the unit was DESTROYED 2026-08-06**
 
-**`icam365-01` is the camera going outside, up by the cars.** `icam365-02` is the lab unit.
-That division was ambiguous in the source notes and has been settled explicitly, because it
-decides which unit the destructive findings apply to.
+> **`icam365-01` burned out on 2026-08-06** — smoke from the SD-card slot, ~50 minutes into a boot
+> with a card inserted. **It is never to be re-energised.** Full account in
+> [docs/home-assistant.md](docs/home-assistant.md) and [docs/method.md](docs/method.md); the
+> incident analysis and its complete flash dump are in the project memory
+> `carcam-destroyed-archive`.
+>
+> **The rules below are kept, not deleted.** Three of the four are now about a unit that no longer
+> exists — but they are the *reasoning* that should transfer to whichever unit takes the outdoor
+> slot next, and that unit will be a freshly-unbagged one going somewhere hard to reach. **Read
+> them as a template, not as current state.**
+>
+> ⚠️ **Why this sat here uncorrected for a day**, which is the more useful lesson: the destruction
+> *was* written up promptly — in `docs/home-assistant.md` and `docs/method.md`, where it was
+> discovered. **It never travelled to the README, which is what a new reader opens first.** A
+> correction filed only where it was found is a correction the next person will not see. **When a
+> premise dies, grep the whole repo for it** — not just the page you were on.
 
-Four rules follow, and a future reader will otherwise violate all of them:
+**`icam365-01` was the camera going outside, up by the cars.** `icam365-02` is the lab unit.
+That division was ambiguous in the source notes and was settled explicitly, because it
+decided which unit the destructive findings applied to.
+
+Four rules followed, and a future reader would otherwise violate all of them:
 
 * **PTZ on `icam365-01`: deliberate, never casual.** The aim cannot be restored to a *chosen* framing, though [a known corner is reachable](docs/ptz.md), and
   the camera will be up a ladder. The controls **are** present in HA — JP restored them on
@@ -409,6 +462,55 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 | Lenses | 1 | 1 | 1 | **2** — [only one reachable](#-these-cameras-are-not-one-platform--they-are-at-least-two-silicon-vendors) |
 | **Has lost its WiFi config** | ❌ never observed | ✅ yes, repeatedly | ✅ yes | ✅ yes |
 
+> ### ✅ ANSWERED 2026-08-07 — and the answer is **component-wise**, not yes/no
+>
+> **"Are these the same firmware family?" was the wrong shape of question.** Two behavioural probes
+> point in **opposite directions and both are correct**, because they test **different components
+> with independent provenance**. **[M]**
+>
+> | probe | component | verdict |
+> |---|---|---|
+> | `:80/` → `Server: Ginatex-HTTPServer`, 302 to a dead `/index.asp` | the **web/ONVIF server** | ✅ **SHARED** — identical across **two SoC vendors** (Augentix HC1703 / Goke GK7205V500) and **two kernels** (3.18.31 / 4.9.37) |
+> | `:8001` convention for an absent path | the **vendor application** | 🔴 **NOT shared** — 57.x answers 404 uniformly (8 probes, no 501); 47.x answers 404 for unknown but **501** for `/snapshot` |
+>
+> **And the second is explained by the first being false:** the vendor app is a *different binary*
+> per platform — **`/p2pcam/p2pcam` on 57.x, `/p2pcam/ipc` on 47.x.** They share a web server and
+> do not share a vendor app.
+>
+> ## 🔑 The rule this replaces "no finding crosses columns" with
+>
+> **The unit of transfer is the COMPONENT, not the device.** A finding may cross platform columns
+> **if and only if** it belongs to a component measured shared — **and it must name that
+> component.** *"It's the same family"* licenses nothing.
+>
+> ### 🔴 And one clause, learned by the rule's first predictive use
+>
+> **A shared component licenses transferring the BEHAVIOUR, not the VALUES it returns.**
+>
+> The rule correctly predicted that unauthenticated `GetUsers` would leak on 47.x — ONVIF is the
+> shared component, and it transferred. **The credential's *shape* did not:** `security.md`
+> described *"a short numeric vendor default"* (6 digits, 57.x) and 47.x returns **10 characters,
+> alphanumeric.** **[M]**
+>
+> **Same component, same behaviour, different value.** A rule that licensed the value too would
+> have exported a wrong premise into any validator, mask or brute-force estimate built on it.
+>
+> | belongs to | may cross? |
+> |---|---|
+> | ONVIF / port 80 / `Ginatex-HTTPServer` | ✅ yes — measured shared |
+> | `:8001`, `p2pcam`/`ipc`, PPCS, provisioning routes | ❌ **no** — measured different |
+> | kernel, SoC, GPIO, partitions, flash layout | ❌ **no** — measured different |
+>
+> ⚠️ **This is the third time today the same error has appeared at a different scale:** the GPIO
+> rule (the *pair* mattered, not the numbers), the serial rule (the *platform*, not the fleet), and
+> now family-vs-component. **Each was a true observation applied at the wrong scope** — and in each
+> case the fix was to name the scope the observation actually had.
+>
+> *(Probe designed by `nebula-shellhunt`, run by `lucid-camprobe` on `.224`, who supplied the
+> component reframe. ⚠️ A prior unrecorded recollection of `/index.html` on 47.x was **contradicted
+> by the probe** — `/index.html` returns the same empty reply as everything else. Flagged in advance
+> as a hint rather than evidence, which is the only reason it cost nothing.)*
+
 > ### 🔴 There is no real-time clock on this hardware — and the "good" clock is the dangerous one
 >
 > **[M]** `/dev/rtc`, `/dev/rtc0`, `/dev/misc/rtc`, `hwclock`, `/proc/driver/rtc` and
@@ -528,6 +630,18 @@ invites the reader to fill gaps by pattern, so a gap must look like one.
 
 ## Specifications
 
+> 🔴 **PLATFORM SCOPE: measured on Augentix `57.x`.** When this section was written, **every known
+> unit was 57.x** — so it was true of the entire fleet, and correctly scoped to the units in hand.
+> **The fleet then grew an xmedia `47.x` platform and the section silently became a fleet-level
+> claim it was never measured as.**
+>
+> **Nothing in it is wrong.** A reader deriving *"these are the specs of the cameras here"* would be
+> inferring something nobody wrote and nobody measured — and **`:8001/snapshot` already disagrees
+> across platforms** (200 on 57.x, **501** on 47.x), on the most basic axis there is.
+>
+> *(Registered by its own author rather than found in review — see
+> [vendor-api.md](docs/vendor-api.md) for the 47.x differences.)*
+
 Measured on the units in hand across 2026-08-05/06. Every row is **[M] measured** or
 **[I] inferred**; a row marked **[?]** is *unknown*, not *absent* — those are in
 [§ What is still unmeasured](#what-is-still-unmeasured).
@@ -598,6 +712,8 @@ units, and why this project had to find `:8001` by hand.
 | Microphone | ✅ present, all units — **PCM A-law, 8 kHz, mono, 64 kbit/s**, 40 ms ptime, always on | **[M]** |
 | Speaker hardware | ✅ **present in every unit** (physical inspection), and the firmware runs a **`tSpeaker`** thread | **[M]** |
 | Audio **out** / two-way talk | ✅ **WORKS. [M]** `818 startSpeaking` + raw G.711A on **channel 5**, 8 kHz mono, 40 ms frames with a 16-byte `SFrameInfo` header. Firmware returns status `0` = accepted (refusals return `3`), and **JP confirmed with his ear at the unit that the sound came from the camera.** ❌ Not reachable over ONVIF/RTSP: ten audio-output operations decline, SDP is `recvonly`, and the backchannel `Require` header is **answered `200` and silently ignored** where RFC 2326 mandates `551` | **[M]** |
+| 🔑 Audio **out** — the *easy* path | ✅ **`GET http://<cam>:8001/playaudio?file=<wav>`** — 200 `OK`, no auth, blocks ~clip length, sound comes out of the camera. Confirmed in the vendor's own factory script, in `p2pcam`'s dispatch table, **and by ear at the unit**. 🔴 **It is the *only* speaker path** — `p2pcam` holds both ALSA devices open and busybox ships no `aplay`. 🪤 **A `200` does not mean it played** — a missing file also returns `200 OK`; **assert on elapsed time**. 🔴 **`alarm.wav` is a siren — never use the factory example as a test clip.** [Full detail](docs/audio-media.md) | **[M]** |
+| Speaker **volume** | ✅ **live, no reboot, no flash write** — ALSA `Gain(Out)` via `LD_LIBRARY_PATH=/tmp amixer`, **74 steps, `value = dB + 25`** (0 = −25 dB, 73 = +48 dB). Survives playback; `voice_volume` in `/bak/hwcfg.ini` is only the boot default | **[M]** |
 | Advertised `AudioOutputs` | **`1`** — advertised and unreachable; joins the list of fields that are simply wrong | **[M]** |
 | Audio codec over ONVIF | ❌ unavailable — the audio encoder configuration is an **empty stub** (blank token, blank encoding, zero rates). The SDP is the only source | **[M]** |
 | Microphone mute | **[?]** not tested | |
@@ -790,6 +906,7 @@ method in [docs/root-access.md](docs/root-access.md).
 | **RAM** | **61,968 kB total** (~60.5 MiB usable of a 64 MB part). ~1.6 MB free at rest |
 | **Flash** | **8 MB NOR**, 64 KB erase blocks, 6 MTD partitions |
 | Removable storage | **microSD** — `mmcblk0`, and the camera records video to it |
+| **Sensor** | **SC1346** (1 MP, Sony) — [confirmed on 57.x Augentix](docs/imaging-controls.md). ⚠️ Dual-sensor boards exist (`setMiPiSwitchChannel`), but only one slot is populated on these units |
 | Kernel | **Linux 3.18.31** (built 2024-02-28) |
 | Userland | **BusyBox v1.33.0** |
 | MAC address | burned into **eFuse** (`efuse_macaddr` at boot) — so the *real* MAC is per-unit hardware |
@@ -824,6 +941,37 @@ method in [docs/root-access.md](docs/root-access.md).
 > `ircut2_reverse` exist as config keys, so **polarity is a setting**. Do not write 79/80 as a
 > first experiment: watch what the firmware does during its own day/night transition and
 > reproduce that.
+>
+> ### 🔴 The pin NUMBERS are per-board. State this rule functionally or it protects nothing. [M]
+>
+> Measured 2026-08-07 by reading `hardinfo.bin` off both platforms:
+>
+> | function | **57.x Augentix** | **47.x xmedia** |
+> |---|---|---|
+> | `IrCut1B` / `IrCut2B` | **80 / 79** | **14 / 15** |
+> | `IrCtrl` | 77 | 12 |
+> | `WhiteLight` | 12 | 54 |
+> | `SpeakerCtrl` | 64 | 4 |
+>
+> **Nothing transfers.** A working note elsewhere in this project carried the rule as *"never write
+> GPIO 14 or 15"* — which happens to name the correct pair on 47.x, and on **57.x names GPIO 12
+> (the IR *illuminator*) and 15 (nothing at all), while leaving the real IR-cut pins 79/80
+> completely unguarded.**
+>
+> 🔑 **A rule that appears to protect you while pointing at the wrong hardware is worse than no
+> rule**, because it stops the check that would have found the right pins. Someone reading it on
+> the wrong platform concludes they have avoided the trap, and then drives into it.
+>
+> **State it as:** *never drive both `IrCut1B` and `IrCut2B` — read the pair from that unit's own
+> `hardinfo.bin`.* The Anyka lesson was that fixing **both** strings broke the filter while fixing
+> **one** would have worked, so **the hazard is the PAIR, and the pair is the invariant.** The
+> numbers were only ever one board's instance of it — the rule had encoded the example instead of
+> the principle.
+>
+> ⚠️ **Check for pin collisions on the unit in front of you.** On 47.x, **`4GCtrl` and `WifiCtrl`
+> are both GPIO 9** — driving "4G" touches the WiFi control line, i.e. the link the camera is
+> reachable over. On 57.x, `CallKey` and `SmokeAlarm` are both **17**. Neither collision is
+> guessable from the field name.
 >
 > 🔑 **`SpeakerCtrl = 64`, active low, is the two-way-audio unlock** — and it was *predicted*
 > before it was found, by analogy with the sibling camera's amplifier-enable pin.
@@ -938,7 +1086,7 @@ mtd2 "linux"   1.5 MB      mtd5 "bak"      4.6 MB   -> jffs2, ro, factory backup
 | **80** | `Ginatex-HTTPServer` — ONVIF, plus a dead Hikvision-ISAPI-shaped surface | ❌ none | **[M]** |
 | **554** | `TAS-Tech Streaming Server V100R001` — RTSP | ❌ none | **[M]** |
 | **6670** | 🔴 **unauthenticated debug console** (`tCmdServer`) — see below | ❌ none | **[M]** |
-| **8001** | `TAS-Tech IPCam` — exactly two endpoints, `/snapshot` and `/ptzctrl` | ❌ none | **[M]** |
+| **8001** | `TAS-Tech IPCam` — `/snapshot`, `/ptzctrl` and **[`/playaudio`](docs/audio-media.md)**. ⚠️ **"exactly two endpoints" is [retracted](docs/vendor-api.md#-retracted-2026-08-09-the-whole-api-is-two-endpoints)** — the binary names 42 | ❌ none | **[M]** |
 | **20202** | `/setwifi` provisioning — **stays open after pairing** | ❌ none | **[M]** |
 | 3576 | unknown. Connects, then clean EOF to everything | ❌ none | **[M]** |
 | UDP **32108** | PPCS `LanSearch` | — | **[M]** |
@@ -978,8 +1126,16 @@ mtd2 "linux"   1.5 MB      mtd5 "bak"      4.6 MB   -> jffs2, ro, factory backup
 Unchanged in substance and worth restating in one place: **nothing on this camera authenticates
 anything.** A single unauthenticated ONVIF `GetUsers` returns the **administrator password in
 cleartext**, on both units, and changing the password does not help. Add the `:6670` console to
-that surface. **The camera VLAN's isolation and its default-deny to WAN are the entire control set.
-[M]** → [security.md](docs/security.md)
+that surface. ~~**The camera VLAN's isolation and its default-deny to WAN are the entire control
+set. [M]**~~
+
+> 🔴 **FALSE as of 2026-08-07 — the boundary is intact; it is no longer sufficient. [M]** A
+> **trusted, unauthenticated, state-mutating service now runs inside it** — the local cloud
+> replacement, which every camera bootstraps against via a domain-wide DNS override. Measured from
+> a *different VLAN* with no credentials: `GET /api/devices` discloses every camera's uuid, real
+> MAC and DID; `POST /adopt/<anything>` returns 200 and **creates state**. It binds `0.0.0.0:80`
+> and `:::80` on a quad-homed host. **The control set is no longer the boundary alone.**
+> → [security.md](docs/security.md)
 
 ### Firmware — what actually differs between builds
 
@@ -1082,7 +1238,7 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 ```
 
 > ⚠️ **Do not port-scan these to discover them.** `nmap` sweeps are
-> [demonstrably unreliable here](docs/vendor-api.md#-nmap-is-unreliable-against-these-cameras) —
+> [demonstrably unreliable here](docs/vendor-api.md#️-nmap-is-unreliable-against-these-cameras) —
 > one full sweep missed ports 80 and 554 while they were actively in use. Probe named ports and
 > confirm by connecting.
 
@@ -1095,10 +1251,14 @@ ffprobe -rtsp_transport tcp rtsp://192.168.1.21:554/0/av1    # sub    640x360
 | [docs/root-access.md](docs/root-access.md) | 🔑 **Root shell via SD card** — and what the platform turned out to be |
 | [docs/onvif.md](docs/onvif.md) | ONVIF support matrix, and everything it misreports |
 | [docs/vendor-api.md](docs/vendor-api.md) | `:8001`, the port map, and why nmap lies here |
+| [docs/audio-media.md](docs/audio-media.md) | 🔑 **The speaker, the mic, and `:8001/playaudio`** — the only path to audio out, and why ALSA and the RTSP backchannel are both dead ends |
+| [docs/button-and-push-to-talk.md](docs/button-and-push-to-talk.md) | The reset button as an input (`gio -g 6`) and the tap-based push-to-talk design — ⚠️ **a hold may arm a factory reset; it is avoided by design, not disproven** |
 | [docs/ptz.md](docs/ptz.md) | PTZ — and why testing it permanently changes the aim |
 | [docs/provisioning.md](docs/provisioning.md) | Local pairing with no cloud account, and the persistence blocker |
 | [docs/ai-and-events.md](docs/ai-and-events.md) | Why there are no motion sensors, and the vendor feature map |
+| [docs/premises.md](docs/premises.md) | 🔑 **The conditions this repo's claims rest on** — re-read it when a unit, platform or network shape changes |
 | [docs/home-assistant.md](docs/home-assistant.md) | HA integration, entities, live view, and the traps |
+| [docs/fleet-onboarding.md](docs/fleet-onboarding.md) | 🔑 **Adding a voice unit end to end** — field vs automated stages, which entity comes from which of three owners, and the verify-by-effect harness. ⚠️ Two helper patches are a **hard gate**: without them a second unit listens in its own room and answers out of another camera |
 | [notes/](notes/) | Session logs, kept as history — **prefer `docs/` for current facts** |
 
 ## Related
@@ -1120,6 +1280,17 @@ Addresses, SSIDs, MACs and device UIDs throughout this repo are **generic stand-
 structure and the findings are real; only the identifiers are substituted, so the repo can be
 published without further work. **Credentials are never recorded here at all**, including the
 one the cameras leak.
+
+> 🔑 **An unexpected second benefit, observed 2026-08-10.** The rule forces you to describe a
+> *mechanism* where you would otherwise have named a host — and **a transient observation often does
+> not survive that generalisation.** A "the `<x>` domain does not resolve" note, written up as
+> *"a dead engine still returns `200`"*, stayed true after the DNS blip that produced it had ended;
+> the specific version would have become a false claim about the network. **The scrub caught an
+> error it was not aimed at**, because it inserts a step between observing and publishing.
+>
+> ⚠️ **Note the trade, though — it buys accuracy at the cost of specificity.** That is the right
+> exchange for a durable public reference and **the wrong one for an incident log**, where the
+> host and the timestamp *are* the content. Keep those in `notes/` or outside the repo.
 
 ## License
 

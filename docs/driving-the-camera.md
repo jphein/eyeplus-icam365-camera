@@ -62,6 +62,147 @@ conntrack entry and is dropped — **the camera appears silent while answering i
 Workaround without touching the firewall: send a first datagram to that ephemeral port from
 the same local socket to prime conntrack, then send the real request.
 
+### ✅ Binding does **not** silence LanSearch — measured on a bound unit [M]
+
+2026-08-07, a **47.x xmedia** unit, cloud-bound (`tange.dat` 281 B), `p2pcam` running:
+
+| probe | result |
+|---|---|
+| `F1 30 00 00` → **udp/32108** | **3 / 3 replies** |
+| `F1 30 00 00` → udp/32100 | 0 / 3 — **expected** |
+| `netstat -lnu` | `0.0.0.0:32108` bound (2 sockets); **`:32100` never bound at all** |
+
+**The 32100 row is not a negative result — it is a category error**, and it is the useful part of
+this table. Nothing on these cameras has ever *listened* on 32100; it is the port they send
+**outbound** to, the cloud directory. A LanSearch probe aimed there returns silence from a healthy
+camera, a bound camera, a dead camera and an unplugged one alike. **It cannot produce a positive,
+so it cannot produce a meaningful negative.**
+
+> Before recording "the camera did not answer", confirm the port you probed is one it **listens**
+> on. `netstat -lnu` on the device settles it in one read, and this repo has stated the 32108/32100
+> split since [§2 step 1](#2-the-session--five-steps-one-of-which-is-easy-to-miss) — the trap is
+> not that the fact was unknown, it is that a plausible neighbouring constant was used from memory.
+
+**Scope, deliberately narrow: n = 1, and on 47.x only.** This says binding does not kill PPCS *on
+this platform*. It is **not** a fleet claim, and the 57.x Augentix units remain unmeasured.
+
+### ⚠️ [SUPERSEDED — see "RESOLVED same day" below] `:32108` is PER-BOOT NONDETERMINISTIC [I]
+
+> **The heading is kept deliberately** (the reasoning was sound and the correction is the useful
+> part) **but it is not true, and it must not read as though it were.**
+> **`[M]` → `[I]`:** the *observation* — socket absent across 20 samples in one boot — is measured
+> and stands. **"Nondeterministic" was the interpretation**, and it inherited the observation's
+> `[M]` label. **An interpretation in a heading must never carry the measurement's tag**; that is
+> how a refuted claim keeps a credential it was never issued.
+
+**The most operationally important thing on this page, and it means "binding" was the wrong
+variable all along.** Measured on `.224`, 2026-08-07, ~20 samples across **one continuous boot**
+with uptime climbing throughout (so no reboot inside the window):
+
+```
+up=1630  l32108=0  p2p=1  any=9
+up=1745  l32108=0  p2p=1  any=9
+   … 16 more samples …
+up=2506  l32108=0  p2p=1  any=9
+```
+
+**42 minutes in, `p2pcam` running the whole time, nine other UDP sockets bound, and `:32108` never
+appeared.** On an *earlier* boot of the **same camera** it was bound with 2 sockets and answered
+LanSearch **3/3**.
+
+| | |
+|---|---|
+| ❌ **Not** "the socket binds late" | 20 samples over 42 min say it never binds on that boot |
+| ❌ **Not** "`p2pcam` is dead" | the process is alive and 9 other sockets are bound |
+| ❌ **REFUTED — "Per-boot"** | ~~the same camera, same firmware, same binding state, different boots~~ — **the variable was cloud reachability, not the boot.** The two rows above are still correct; **this one is not.** |
+
+> 🔑 **Read that table again: rows 1 and 2 are true and row 3 was false for hours.** A wrong row
+> survives because it sits among right ones and inherits their credibility — *"does this table look
+> right?"* cannot find it, because it does look right. **Tables get reviewed per row or not at
+> all.**
+
+> 🔑 **`p2pcam` running is not evidence that PPCS is reachable.** Process liveness and socket
+> presence are independent here — which makes `ps` the wrong instrument and `netstat -lnu` the right
+> one. This is *"verify effects, never statuses"* applied to a process table.
+
+**Why this matters more than the binding question:** both operators were varying **binding**,
+because binding was what had recently changed. **The variable that actually moves is which boot you
+caught the camera on.** A silent LanSearch is therefore *expected* on some fraction of boots, and a
+probe returning nothing may be entirely correct about a camera that is entirely healthy.
+
+⚠️ **Consequence for anything that reads PPCS once and remembers the answer:** a capability read
+taken on a no-socket boot will fail, and **nothing about that failure is permanent.**
+~~Retry after a reboot before concluding a unit lacks a capability.~~
+
+> ## 🔴 REFUTED, and this one was *actionable* — it told you to do something that cannot work.
+>
+> **"Retry after a reboot" is wrong.** Rebooting changes nothing while the VLAN stays default-deny:
+> the camera cannot reach `ep.tange365.com` on any boot, so PPCS never binds on any boot. The
+> correct action is **restore cloud reachability** (a local cloud endpoint, or a scoped WAN
+> window) — **not** to retry.
+>
+> ✅ **The downstream repo is already correct — checked, not assumed.** `icam365.realm.watch`
+> `DESIGN.md §5c` now reads *"❌ RETRACTED FRAMING: per-boot nondeterministic … PPCS is expected to
+> be down essentially always — not occasionally."* **It was fixed there before it was fixed here.**
+> What was stale was *this page's description of it*, which still advertised a retry that §5c no
+> longer implements.
+>
+> ⚠️ **A cross-repo citation rots in two directions.** The cited document can be corrected while
+> the citing sentence goes on describing the old version — so the reader is misled by the *pointer*
+> even though the *target* is right. **When correcting a claim, re-read what you say about
+> everything you cite**, not just the claim itself.
+>
+> **The general shape:** a stale *description* is inert until someone reads it; a stale
+> *instruction* gets executed. **Refuted guidance outranks refuted claims** when deciding what to
+> correct first.
+
+**Still [I] for the mechanism, [M] for the observation.** n = 1 camera, 2 boots — but many samples
+*within* each boot, which is what makes "never bound" solid rather than a snapshot. The cause is
+unknown: a startup race, a cloud-reachability dependency at init, or something else.
+
+#### ✅ RESOLVED same day — it is **not** nondeterministic. It is cloud reachability. [M]
+
+The heading above is **kept, not corrected**, because the reasoning that produced it was sound and
+the correction is the useful part. The last line guessed three candidates; **the second one was
+right**, and the camera says so itself. `/tmp/icam365.log` on `.224`, a no-socket boot:
+
+```
+[TciStart] is_registered:1
+[waitUntilNetworkReady] wlan0: <addr>
+[TcpConnect] Connect to ep.tange365.com: Connection refused(-11)   x7
+   backing off 2 -> 4 -> 8 -> 16 -> 32 -> 64 s
+```
+
+**`p2pcam` is stuck retrying cloud bootstrap and never advances past it.** The LanSearch listener is
+downstream of that bootstrap, so `:32108` is never reached. The camera VLAN is default-deny to WAN by
+policy, so `ep.tange365.com` is unreachable — **and the one boot that had the socket was during an
+open WAN window.** One variable explains all three boots.
+
+| the old frame | the measured one |
+|---|---|
+| "per-boot, sometimes it binds" | **PPCS is down whenever the camera cannot reach a cloud endpoint** |
+| a coin flip | a **stable, predictable property of this network** |
+| retry on the next boot and hope | rebooting changes nothing while the VLAN stays default-deny |
+
+> 🔴 **The honest consequence, which is less comfortable than the original finding:** under
+> default-deny, PPCS is expected to be down **essentially always** on this VLAN. Every
+> PPCS-dependent feature is gated behind a cloud connection that policy forbids. "Sometimes it
+> doesn't bind" invites treating a failure as luck; it is not luck, and no amount of retrying will
+> fix it.
+
+**What survives from the section above, unchanged and still important:**
+
+* **`ps` is the wrong instrument.** `p2pcam` alive says nothing about PPCS reachability. Measured
+  repeatedly, in both directions.
+* **A PPCS negative is not a property of the unit.** It was never a broken camera.
+* **Binding was the wrong variable**, which was the original insight and is still correct.
+
+⚠️ **[I] on causation, [M] on the mechanism.** The retry loop and the correlation (1 of 3 boots, the
+cloud-reachable one) are measured; a controlled test is not. **The clean test needs no WAN window:**
+point a camera's `ep.tange365.com` at the local cloud on the LAN and watch for the socket. If it
+binds, the local cloud restores PPCS offline — which would make it considerably more than a pairing
+convenience.
+
 ---
 
 ## 3. Authentication — required, and enforced device-side
@@ -137,6 +278,26 @@ public void startSpeakingOld() { sendIOCtrl(848, AVStream(getSendAudioChannel(),
 Anyone working from the constants table reaches for `848` — it is the one *named*
 `SPEAKERSTART`. **Current firmware is driven with `818`, which the table names
 `IOTYPE_USER_IPCAM_SETPASSWORD_REQ`.** The right command has an actively misleading name.
+
+> ### 🔴 And the reference implementation in this repo embodies the trap. Found 2026-08-07. [M]
+>
+> **`icam365_p2p.py`'s own `Cmd` class has `SPEAKERSTART = 848` — the deprecated path — and
+> does not contain `818` at all.**
+>
+> So the warning above and the code beneath it disagree, and the code wins by default: it
+> offers the wrong constant under the *obvious, correct-sounding* name, while the working
+> command is absent. **Anyone who looks it up does the wrong thing while believing they
+> consulted the source** — which is worse than an undocumented trap, because the act of
+> checking is what defeats you.
+>
+> Fixed in the consumer rather than the client (`icam365.realm.watch`'s `const.py` defines
+> `SPEAKER_START = 818` and says loudly not to use `Cmd.SPEAKERSTART`), because the client is
+> vendored **byte-identical** and that guarantee is worth more than the edit.
+>
+> **The general rule:** when a doc warns about a hazard, check whether the repo's own code
+> reproduces it. A prose warning next to a contradicting implementation is not a warning —
+> it is a **second** trap, and the reader resolves the conflict in favour of the code every
+> time.
 
 ```
 ->  818, payload SMsgAVIoctrlAVStream(channel=5, 0)     ack (1,(818,0)) = accepted
